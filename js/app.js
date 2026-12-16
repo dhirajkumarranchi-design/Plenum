@@ -102,6 +102,12 @@ const drop = $("drop"), fileIn = $("file");
 drop.onclick = () => fileIn.click();
 $("emptyopen").onclick = () => fileIn.click();
 $("another").onclick = () => fileIn.click();
+async function sampleFile(path, name) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error("The sample could not be loaded. Check the connection and try again.");
+  return new File([await r.blob()], name, {type: "application/dxf"});
+}
+$("sample").onclick = async () => { try { openFile(await sampleFile("samples/sample-office-floor.dxf", "Sample office floor.dxf")); } catch (e) { $("ferr").textContent = e.message; } };
 fileIn.onchange = e => { const f = e.target.files[0]; if (f) openFile(f); fileIn.value = ""; };
 for (const el of [drop, $("stage")]) {
   el.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("drag"); });
@@ -646,6 +652,7 @@ function applyOps(ops) {
 // ---------------- Review ----------------
 $("rdrop").onclick = () => $("rfile").click();
 $("ranother").onclick = () => $("rfile").click();
+$("rsample").onclick = async () => { try { openReview(await sampleFile("samples/sample-consultant-hvac.dxf", "Sample consultant HVAC.dxf")); } catch (e) { $("rerr").textContent = e.message; } };
 $("rfile").onchange = e => { const f = e.target.files[0]; if (f) openReview(f); e.target.value = ""; };
 $("rdrop").addEventListener("dragover", e => { e.preventDefault(); $("rdrop").classList.add("drag"); });
 $("rdrop").addEventListener("dragleave", () => $("rdrop").classList.remove("drag"));
