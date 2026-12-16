@@ -1,10 +1,10 @@
 // Plenum app: screens, plan view, engine calls, AI features.
-import {PY, DATA, GLUE} from "./engine.js?v=120";
-import {vault} from "./vault.js?v=120";
-import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=120";
-import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=120";
-import {initTours} from "./tour.js?v=122";
-import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=120";
+import {PY, DATA, GLUE} from "./engine.js?v=123";
+import {vault} from "./vault.js?v=123";
+import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=123";
+import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=123";
+import {initTours} from "./tour.js?v=123";
+import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=123";
 
 const CFG = window.PLENUM_CONFIG || {};
 const VERSION = "1.2.0";
@@ -209,7 +209,7 @@ async function openDxf(f) {
 
 async function openPdfFile(f) {
   busy(true, "Opening the PDF");
-  const {openPdf} = await import("./pdfread.js?v=120");
+  const {openPdf} = await import("./pdfread.js?v=123");
   const buf = await f.arrayBuffer();
   const {doc, pages} = await openPdf(buf);
   S.pdf = {doc, pages, n: 1};
@@ -222,7 +222,7 @@ async function openPdfFile(f) {
 $("page").onchange = e => readPdfPage(+e.target.value);
 
 async function readPdfPage(n) {
-  const {readPage, pagePreview} = await import("./pdfread.js?v=120");
+  const {readPage, pagePreview} = await import("./pdfread.js?v=123");
   stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.scan = null; S.sel = null;
   busy(true, "Drawing the preview");
   const pv = await pagePreview(S.pdf.doc, n);
@@ -288,7 +288,7 @@ async function readScan(cv, what) {
   if (scanMode() === "ai") return readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
   busy(true, "Tracing the walls");
   await tick();
-  const {traceWalls} = await import("./trace.js?v=120");
+  const {traceWalls} = await import("./trace.js?v=123");
   const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
   const {segs} = traceWalls({w: img.width, h: img.height, data: img.data});
   busy(false);
@@ -301,7 +301,7 @@ async function readScan(cv, what) {
   renderAll();
 }
 async function openTraced(ftPerPx) {
-  const {wallsDxf} = await import("./trace.js?v=120");
+  const {wallsDxf} = await import("./trace.js?v=123");
   S.imgFt = ftPerPx;
   const text = wallsDxf(S.trace.segs, ftPerPx);
   crewPending();
@@ -683,8 +683,8 @@ function paintItems(c, st, items, X, Y, s, tagsOn) {
       const h = it[4] * s;
       if (h < 5.5) continue;
       c.fillStyle = aci(st.lay.get(lay)); c.font = `${h.toFixed(1)}px Arial, "Helvetica Neue", sans-serif`;
-      if (k === "TX") c.fillText(String(it[6]).replace("%%U", ""), X(it[2]), Y(it[3]));
-      else { const lines = String(it[8]).split("\\P"); lines.forEach((ln, i) => c.fillText(ln, X(it[2]), Y(it[3]) - (lines.length - 1 - i) * h * 1.45)); }
+      if (k === "TX") c.fillText(String(it[6]).replace("%%U", "").replace(/%%C/gi, "Ø"), X(it[2]), Y(it[3]));
+      else { const lines = String(it[8]).replace(/%%C/gi, "Ø").split("\\P"); lines.forEach((ln, i) => c.fillText(ln, X(it[2]), Y(it[3]) - (lines.length - 1 - i) * h * 1.45)); }
     }
   }
 }
@@ -935,7 +935,7 @@ function legSym(k) {
     beam: r(8, 6, 28, 10, 6), column_unit: r(15, 4, 14, 14, 6), linear: r(4, 9, 36, 4, 6),
     vcd: r(4, 9, 36, 4, 3), bfly: r(19, 2, 6, 18, 3) + `<path d="M22 2v18" stroke="${col(3)}" stroke-width="1.1"/>`,
     fire: r(4, 6, 36, 10, 1) + `<path d="M4 16L40 6" stroke="${col(1)}" stroke-width="1.1"/>`,
-    sa_duct: r(4, 5, 36, 12, 5), thermal: hatch(9) + r(4, 5, 36, 12, 5), acoustic: hatch(3, true) + r(4, 5, 36, 12, 5),
+    sa_duct: r(4, 5, 36, 12, 5), round_duct: r(4, 7, 36, 8, 5) + `<path d="M4 11h36" stroke="${col(5)}" stroke-width=".8"/>`, thermal: hatch(9) + r(4, 5, 36, 12, 5), acoustic: hatch(3, true) + r(4, 5, 36, 12, 5),
     vav: r(9, 4, 26, 14, 1) + `<text x="22" y="14.5" font-size="7.5" text-anchor="middle" fill="${col(1)}" font-family="Arial">VAV</text>`,
     flex: `<path d="M4 11l3-4 3 8 3-8 3 8 3-8 3 8 3-8 3 8 3-8 3 8 3-8 3 4" fill="none" stroke="${col(116)}" stroke-width="1.1"/>`,
     ahu: r(10, 3, 24, 16, 4) + `<path d="M10 3l24 16M34 3L10 19" stroke="${col(4)}" stroke-width="1"/>`,
@@ -949,7 +949,7 @@ function renderLegend() {
   if (!st || !st.legendUsed || !st.legendUsed.length || !S.OUT.res) { $("legsec").classList.add("hide"); return; }
   $("legsec").classList.remove("hide");
   const on = st.legendUsed.filter(([k]) => !C || (C.legFirst && C.t >= C.legFirst.get(k)));
-  $("legrows").innerHTML = on.map(([k, lab], n) => `<tr${C && C.t - C.legFirst.get(k) < 0.9 ? ' class="new"' : ""}><td>${n + 1}.</td><td>${esc(lab)}</td><td>${legSym(k)}</td></tr>`).join("") ||
+  $("legrows").innerHTML = on.map(([k, lab], n) => `<tr${C && C.t - C.legFirst.get(k) < 0.9 ? ' class="new"' : ""}><td>${n + 1}.</td><td>${esc(lab.replace(/%%C/gi, "Ø"))}</td><td>${legSym(k)}</td></tr>`).join("") ||
     `<tr><td colspan="3" class="hint">The legend agent adds each symbol the first time a drafter draws it.</td></tr>`;
   $("legcount").textContent = C ? `${on.length} of ${st.legendUsed.length}` : `${st.legendUsed.length} symbols`;
 }
