@@ -44,7 +44,7 @@
         <h2>Drawing</h2>
         <div id="nofile">
           <button class="btn pri wide" id="drop" type="button">Open a floor plan</button>
-          <p class="hint">DXF and PDF are read on this computer. A photo or scan needs AI. You can also drop a file on the plan area.</p>
+          <p class="hint">DXF and PDF are read on this computer. A photo or scan is read with AI or with the basic tracer. You can also drop a file on the plan area.</p>
         </div>
         <input type="file" id="file" accept=".dxf,.pdf,image/png,image/jpeg,image/webp" class="hide">
         <div id="fileinfo" class="hide stack">
@@ -52,6 +52,14 @@
           <div class="row2">
             <label class="fld" id="unitsf">Units<select id="units"><option value="auto">From the file</option><option value="mm">Millimetres</option><option value="cm">Centimetres</option><option value="m">Metres</option><option value="in">Inches</option><option value="ft">Feet</option></select></label>
             <label class="fld hide" id="pagef">Page<select id="page"></select></label>
+          </div>
+          <div id="scanf" class="hide stack">
+            <span class="fldl">Read this scan with</span>
+            <div class="switch sm" id="scansw" data-on="ai" role="group" aria-label="Read scans and photos with">
+              <span class="knob" aria-hidden="true"></span>
+              <button aria-pressed="true" data-scan="ai">AI<small>Rooms and names</small></button>
+              <button aria-pressed="false" data-scan="trace">Basic tracer<small>Walls, no AI</small></button>
+            </div>
           </div>
           <div id="scalef" class="hide stack">
             <p class="hint">No area tags to set the scale from. Enter the width of the whole floor.</p>
@@ -110,6 +118,12 @@
           <button class="iconbtn" id="zfit" aria-label="Fit the plan" title="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
         <div class="legend hide" id="legend"></div>
+        <div class="runbar hide" id="runbar" role="group" aria-label="Crew playback">
+          <button class="iconbtn" id="runplay" data-state="play" aria-label="Pause"><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/></svg><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg></button>
+          <div class="runmid"><div class="runtop"><b id="runphase">Reading</b><span class="hint num" id="runtime"></span></div><div class="runtrack" id="runtrack"></div></div>
+          <div class="seg" role="group" aria-label="Speed"><button data-spd="0.5" aria-pressed="false">0.5×</button><button data-spd="1" aria-pressed="true">1×</button><button data-spd="2" aria-pressed="false">2×</button><button data-spd="4" aria-pressed="false">4×</button></div>
+          <button class="btn" id="runskip">Skip</button>
+        </div>
         <div class="busy hide" id="busy" role="status"><span class="spin"></span><span id="busyt">Working</span></div>
         <div class="tip hide" id="tip"></div>
       </div>
@@ -123,6 +137,12 @@
     </div>
 
     <aside class="side right">
+      <section class="sec hide" id="crewsec">
+        <div class="sech"><h2>Crew</h2><span class="hint" id="crewhint"></span></div>
+        <ul class="list crew" id="crewlist" aria-live="off"></ul>
+        <p class="hint" id="crewnote"></p>
+        <button class="btn hide" id="crewreplay">Replay the crew</button>
+      </section>
       <section class="sec">
         <h2>Summary</h2>
         <dl class="kpis" id="summary"></dl>
@@ -203,11 +223,11 @@
     <div class="toolbar noprint">
       <div>
         <h1>Report</h1>
-        <p class="hint">Plenum's numbers, written up for your design team or your client. Every figure comes from the engine; the AI writes the words.</p>
+        <p class="hint">Plenum's numbers, written up for your design team or your client. Every figure comes from the engine. The Report agent writes a plain report from the rules; with AI you get one in full sentences.</p>
       </div>
       <div class="acts">
         <div class="seg" role="group" aria-label="Who will read it"><button aria-pressed="true" data-aud="team">Design team</button><button aria-pressed="false" data-aud="client">Client</button></div>
-        <button class="btn pri" id="pwrite">Write the report</button>
+        <button class="btn pri" id="pwrite">Write with AI</button>
         <button class="btn hide" id="pmd">Download text</button>
         <button class="btn hide" id="pprint">Print or save as PDF</button>
       </div>
@@ -268,6 +288,18 @@
         <div class="cardb"><dl class="kv" id="rules"></dl></div>
       </section>
 
+      <section class="card">
+        <div class="cardh"><h2>Agents</h2><p class="hint">When a floor plan opens, a crew of agents shows the work on the plan: the reader, the room list, the drafters, the legend, the reviewer and the report. They replay the engine's real result and need no AI. Only the AI scan reader uses AI.</p></div>
+        <div class="cardb stack">
+          <label class="fld" style="max-width:260px">Show the agents at work<select id="crewspeed"><option value="off">Off, show the result at once</option><option value="0.5">Slow, about 60 seconds</option><option value="1">Normal, about 30 seconds</option><option value="2">Fast, about 15 seconds</option><option value="4">Very fast, about 8 seconds</option></select></label>
+          <span class="fldl">Read scans and photos with</span>
+          <div class="switch sm" id="scansw2" data-on="ai" role="group" aria-label="Read scans and photos with">
+            <span class="knob" aria-hidden="true"></span>
+            <button aria-pressed="true" data-scan="ai">AI<small>Finds rooms and names</small></button>
+            <button aria-pressed="false" data-scan="trace">Basic tracer<small>Finds walls, no AI</small></button>
+          </div>
+        </div>
+      </section>
       <section class="card">
         <div class="cardh"><h2>Display</h2></div>
         <div class="cardb">

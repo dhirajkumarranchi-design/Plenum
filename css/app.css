@@ -295,3 +295,42 @@ input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--acc); }
   :root[data-view] .view { display: none; } #v-report { display: block !important; padding: 0; max-width: none; }
   .sheet { border: 0; box-shadow: none; padding: 0; }
 }
+
+/* scan reader switch */
+.fldl { font-size: 12.5px; font-weight: 500; color: var(--mut); }
+.switch.sm button { height: 44px; font-size: 13px; }
+.switch[data-on=trace] .knob { transform: translateX(100%); }
+
+/* crew playback bar */
+.runbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(640px, calc(100% - 28px)); display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 2; }
+.runbar .iconbtn svg { width: 15px; height: 15px; }
+.runbar [data-state=play] .i-play, .runbar [data-state=pause] .i-pause { display: none; }
+.runmid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.runtop { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.runtop b { font-weight: 600; }
+.runtrack { position: relative; height: 4px; border-radius: 2px; background: var(--line2); }
+.runtrack span { position: absolute; top: -3px; width: 1px; height: 10px; background: var(--line); }
+.runtrack span:first-child { display: none; }
+.runtrack i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--acc); }
+
+/* crew panel */
+.list.crew li { padding: 6px 0; align-items: center; }
+.list.crew li .t { flex: 1; }
+.list.crew li .t b { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.list.crew li .t span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.list.crew .tag { font: 600 10px/1 var(--text); font-style: normal; letter-spacing: .02em; padding: 2px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--mut); }
+.list.crew .meter { width: 46px; height: 3px; border-radius: 2px; background: var(--line2); overflow: hidden; flex: none; }
+.list.crew .meter i { display: block; height: 100%; background: var(--acc); }
+.list.crew li.done .meter i { background: var(--good); }
+.list.crew li:not(.on):not(.done) { opacity: .62; }
+.legend svg { width: 12px; height: 12px; flex: none; margin: 0 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tbl tr.new td { animation: rowin .7s ease-out; }
+  .tbl tr.upd td.r { animation: numin .7s ease-out; }
+  .legend span.new { animation: rowin .8s ease-out; }
+  .list.crew li.on .sw { animation: beat 1.2s ease-in-out infinite; }
+}
+@keyframes rowin { from { background: var(--acc-soft); } to { background: transparent; } }
+@keyframes numin { from { color: var(--acc); } to { color: inherit; } }
+@keyframes beat { 50% { transform: scale(.7); } }

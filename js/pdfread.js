@@ -204,3 +204,16 @@ export async function pageImage(page, longSide = 2000) {
   await page.render({canvasContext: c, viewport: vp}).promise;
   return {w: cv.width, h: cv.height, data: cv.toDataURL("image/jpeg", 0.86).split(",")[1], mime: "image/jpeg"};
 }
+
+// The page drawn on a canvas, for the preview and for reading scans. ptW, ptH: page size in points.
+export async function pagePreview(doc, n, longSide = 2000) {
+  const page = await doc.getPage(n);
+  const vp0 = page.getViewport({scale: 1});
+  const s = longSide / Math.max(vp0.width, vp0.height);
+  const vp = page.getViewport({scale: s});
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
+  await page.render({canvasContext: c, viewport: vp}).promise;
+  return {canvas: cv, ptW: vp0.width, ptH: vp0.height};
+}

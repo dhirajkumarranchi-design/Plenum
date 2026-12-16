@@ -3,9 +3,10 @@ import {PY, DATA, GLUE} from "./engine.js";
 import {vault} from "./vault.js";
 import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js";
 import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js";
+import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js";
 
 const CFG = window.PLENUM_CONFIG || {};
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const fmt = n => Math.round(n).toLocaleString("en-IN");
@@ -44,7 +45,9 @@ const S = {
   py: null, engine: "loading", LOAD: null, OUT: null, fileName: "", source: "",
   walls: new Set(), roomsL: new Set(), types: {}, zones: {...DATA.basis.systems.zone_systems}, basis: {}, gap: 1200, units: "auto",
   filter: "all", sel: null, ai: {mode: CFG.serverUrl ? "builtin" : "own", code: "", byok: null}, locked: false,
-  pdf: null, aiImage: null, aiRooms: null, review: null, reviewFile: "", report: "", reportBy: "", aud: "team", hl: null
+  pdf: null, aiImage: null, aiRooms: null, review: null, reviewFile: "", report: "", reportBy: "", reportKind: "", aud: "team", hl: null,
+  crew: null, backdrop: null, imgFt: 1, trace: null, scan: null,
+  scanMode: localStorage.getItem("plenum.scanmode") || "", crewSpeed: localStorage.getItem("plenum.crew.speed") || "1"
 };
 
 // ---------------- small UI helpers ----------------
@@ -116,17 +119,21 @@ for (const el of [drop, $("stage")]) {
 }
 
 function resetLoad() {
+  stopCrew();
   S.LOAD = null; S.OUT = null; S.types = {}; S.basis = {}; S.pdf = null; S.aiImage = null; S.aiRooms = null;
-  S.sel = null; S.hl = null;
-  $("ferr").textContent = ""; $("scalef").classList.add("hide"); $("pagef").classList.add("hide"); $("pdfacts").innerHTML = "";
+  S.sel = null; S.hl = null; S.backdrop = null; S.imgFt = 1; S.trace = null; S.scan = null;
+  S.report = ""; S.reportKind = ""; S.reportBy = "";
+  $("ferr").textContent = ""; $("scalef").classList.add("hide"); $("pagef").classList.add("hide"); $("pdfacts").innerHTML = ""; $("scanf").classList.add("hide");
   renderAll();
 }
+const crewWanted = () => S.crewSpeed !== "off";
 
 async function openFile(f) {
   const ext = (f.name.split(".").pop() || "").toLowerCase();
   if (S.engine === "loading") { pending = f; busy(true, "Starting the engine"); return; }
   if (S.engine === "failed") return;
   resetLoad();
+  if (crewWanted() && innerWidth >= 1024 && $("sched").dataset.open !== "true") toggleSched(true);
   S.fileName = f.name.replace(/\.[^.]+$/, "");
   $("fileinfo").classList.remove("hide"); $("nofile").classList.add("hide"); $("fname").textContent = f.name;
   $("crumb").innerHTML = `<b>${esc(f.name)}</b>`; $("fmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
@@ -140,7 +147,27 @@ async function openFile(f) {
   }
 }
 
+// The preview: the file as it is, shown before any reading starts
+function showBackdrop(src, w, h, kind, ptW, ptH) {
+  S.backdrop = {src, w, h, kind, ptW, ptH};
+  plan.fitNext = true;
+  renderAll();
+}
+function backdropFt() {
+  const B = S.backdrop;
+  if (!B) return 1;
+  if (B.kind === "pdf") { const inch = S.LOAD?.info?.pdf?.inch_per_pt; return inch ? inch * (S.OUT?.mmpu || S.LOAD.info.mm_per_unit) / 304.8 : 1; }
+  return S.imgFt || 1;
+}
+function backdropBox() {
+  const B = S.backdrop, f = backdropFt();
+  if (!B) return null;
+  const w = B.kind === "pdf" ? B.ptW : B.w, h = B.kind === "pdf" ? B.ptH : B.h;
+  return [0, -h * f, w * f, 0];
+}
+
 async function openDxf(f) {
+  crewPending();
   busy(true, f.size > 6e6 ? `Reading ${(f.size / 1e6).toFixed(0)} MB, this can take up to a minute` : "Reading the drawing");
   await tick();
   const buf = await f.arrayBuffer();
@@ -155,10 +182,11 @@ async function openDxf(f) {
   $("fmeta").textContent = `${fmt(L.info.entities)} items, ${Object.keys(L.info.layers).length} layers, ${u}` + (L.mech_layers.length ? `. Mechanical layers set aside: ${L.mech_layers.length}` : "");
   if (L.info.units_code === 0) $("ferr").textContent = "The file does not say its units. Choose them above so the sizes come out right.";
   await design(true);
+  startCrew();
 }
 
 async function openPdfFile(f) {
-  busy(true, "Reading the PDF");
+  busy(true, "Opening the PDF");
   const {openPdf} = await import("./pdfread.js");
   const buf = await f.arrayBuffer();
   const {doc, pages} = await openPdf(buf);
@@ -172,15 +200,21 @@ async function openPdfFile(f) {
 $("page").onchange = e => readPdfPage(+e.target.value);
 
 async function readPdfPage(n) {
-  const {readPage, pageImage} = await import("./pdfread.js");
+  const {readPage, pagePreview} = await import("./pdfread.js");
+  stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.scan = null; S.sel = null;
+  busy(true, "Drawing the preview");
+  const pv = await pagePreview(S.pdf.doc, n);
+  showBackdrop(pv.canvas, pv.canvas.width, pv.canvas.height, "pdf", pv.ptW, pv.ptH);
+  crewPending();
   busy(true, "Reading page " + n);
+  await tick();
   S.pdf.n = n;
   const r = await readPage(S.pdf.doc, n);
   if (r.kind === "scan") {
-    $("fmeta").textContent = `Page ${n} is a scanned picture, so AI will read it`;
-    const img = await pageImage(r.page);
+    S.crew = null;
+    S.backdrop.kind = "img";
     busy(false);
-    return readImageWithAI(img);
+    return readScan(pv.canvas, `Page ${n} is a scanned picture`);
   }
   busy(true, "Sorting walls, doors and furniture");
   await tick();
@@ -193,6 +227,7 @@ async function readPdfPage(n) {
   $("pdfacts").innerHTML = `<button class="btn" id="pdfdxf">Download as DXF</button>`;
   $("pdfdxf").onclick = () => download(`${S.fileName}_from_PDF.dxf`, call("p_pdf_dxf", false), "application/dxf");
   await design(true);
+  startCrew();
 }
 
 async function openImage(f) {
@@ -200,15 +235,61 @@ async function openImage(f) {
   const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
   const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
   const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(bmp, 0, 0, cv.width, cv.height);
-  $("fmeta").textContent = `${bmp.width} × ${bmp.height} px picture, AI will read it`;
-  await readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
+  showBackdrop(cv, cv.width, cv.height, "img");
+  await readScan(cv, `${bmp.width} × ${bmp.height} px picture`);
 }
 
 const polyArea = p => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0)) / 2;
 
+// A scan or photo: read it with AI, or with the basic tracer. The switch on the left chooses.
+function scanMode() { return S.scanMode || (aiReady() ? "ai" : "trace"); }
+function renderScanSwitch() {
+  const m = scanMode();
+  for (const id of ["scansw", "scansw2"]) { const el = $(id); if (!el) continue; el.dataset.on = m; el.querySelectorAll("[data-scan]").forEach(b => b.setAttribute("aria-pressed", b.dataset.scan === m)); }
+}
+document.querySelectorAll("[data-scan]").forEach(b => b.onclick = () => {
+  if (scanMode() === b.dataset.scan) return;
+  S.scanMode = b.dataset.scan; try { localStorage.setItem("plenum.scanmode", S.scanMode); } catch (e) {}
+  renderScanSwitch();
+  if (S.scan) { stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.sel = null; S.imgFt = 1; $("scalef").classList.add("hide"); $("pdfacts").innerHTML = ""; $("ferr").textContent = ""; plan.fitNext = true; renderAll(); readScan(S.scan.canvas, S.scan.what); }
+});
+async function readScan(cv, what) {
+  S.scan = {canvas: cv, what};
+  $("scanf").classList.remove("hide"); renderScanSwitch();
+  $("fmeta").textContent = what + (scanMode() === "ai" ? ", AI will read it" : ", the basic tracer will read it");
+  if (scanMode() === "ai") return readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
+  busy(true, "Tracing the walls");
+  await tick();
+  const {traceWalls} = await import("./trace.js");
+  const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
+  const {segs} = traceWalls({w: img.width, h: img.height, data: img.data});
+  busy(false);
+  if (segs.length < 4) { $("ferr").textContent = "The tracer found no clear walls in this picture. Try a cleaner scan, or switch to AI."; return; }
+  S.trace = {segs};
+  $("fmeta").textContent = `${what}. The basic tracer found ${fmt(segs.length)} wall lines. It does not read room names.`;
+  $("scalef").classList.remove("hide");
+  $("scalef").querySelector("p").textContent = "A scan does not hold its scale. Enter the width of the whole floor, then Apply.";
+  $("fwidth").focus();
+  renderAll();
+}
+async function openTraced(ftPerPx) {
+  const {wallsDxf} = await import("./trace.js");
+  S.imgFt = ftPerPx;
+  const text = wallsDxf(S.trace.segs, ftPerPx);
+  crewPending();
+  busy(true, "Finding the rooms"); await tick();
+  const L = JSON.parse(call("p_load_dxf", text));
+  loaded(L);
+  plan.fitNext = true;
+  $("pdfacts").innerHTML = `<button class="btn" id="pdfdxf">Download as DXF</button>`;
+  $("pdfdxf").onclick = () => download(`${S.fileName}_traced.dxf`, text, "application/dxf");
+  await design(true);
+  startCrew();
+}
+
 async function readImageWithAI(img) {
   S.aiImage = img;
-  if (!aiReady()) { $("ferr").textContent = "Reading a photo or scan needs AI. Set it up in Settings, then open the file again."; needAI($("askneed")); return; }
+  if (!aiReady()) { $("ferr").textContent = "Reading with AI needs AI set up in Settings. Or move the switch to Basic tracer."; needAI($("askneed")); return; }
   busy(true, "AI is tracing the rooms");
   try {
     const r = await runAI(S.ai, "read_plan", {text: `The image is ${img.w} × ${img.h} pixels. Trace every room.`, images: [{mime: img.mime, data: img.data}]});
@@ -223,9 +304,12 @@ async function readImageWithAI(img) {
   } catch (err) { busy(false); $("ferr").textContent = err.message; }
 }
 async function aiDesign(ftPerPx) {
+  S.imgFt = ftPerPx;
+  crewPending();
   const L = JSON.parse(call("p_load_ai", JSON.stringify({ft_per_px: ftPerPx, rooms: S.aiRooms})));
   loaded(L);
   await design(true);
+  startCrew();
 }
 $("fwgo").onclick = async () => {
   const w = +$("fwidth").value;
@@ -234,12 +318,16 @@ $("fwgo").onclick = async () => {
   if (S.aiRooms) {
     const xs = S.aiRooms.flatMap(r => r.poly.map(p => p[0]));
     await aiDesign(w / (Math.max(...xs) - Math.min(...xs)));
+  } else if (S.trace) {
+    const xs = S.trace.segs.flatMap(g => [g[0], g[2]]);
+    await openTraced(w / (Math.max(...xs) - Math.min(...xs)));
   } else if (S.LOAD) {
     const k = S.LOAD.info.mm_per_unit / 304.8;
     const xs = Object.values(S.LOAD.bg).flat().flatMap(pl => pl.filter((_, i) => i % 2 === 0)).map(x => x * k);
     const cur = Math.max(...xs) - Math.min(...xs);
     S.units = "auto"; S.LOAD.info.mm_per_unit *= w / cur;
     toast("Scale set from the floor width");
+    plan.fitNext = true;
     await design(true);
   }
 };
@@ -248,9 +336,11 @@ function loaded(L) {
   S.LOAD = L; S.source = L.source;
   S.walls = new Set(L.auto.walls); S.roomsL = new Set(L.auto.rooms);
   $("units").value = "auto"; S.units = "auto";
-  $("units").closest("label").classList.toggle("hide", L.source !== "dxf");
+  $("units").closest("label").classList.toggle("hide", L.source !== "dxf" || !!S.trace);
   drawLayers();
   plan.fitNext = true;
+  $("empty").classList.add("hide");
+  plan.draw();
 }
 
 function drawLayers() {
@@ -274,6 +364,7 @@ let running = false, again = false;
 async function design(fit) {
   if (!S.LOAD || !S.py) return;
   if (running) { again = true; return; }
+  if (S.crew && S.crew.active) finishCrew();
   running = true; busy(true, "Laying out the HVAC");
   await tick();
   try {
@@ -284,7 +375,8 @@ async function design(fit) {
     if (!S.OUT.res) $("ferr").textContent = (r.rep.notes && r.rep.notes[0]) || "No rooms found. Open Walls and rooms and tick the layers that hold the walls.";
     else if (!$("ferr").textContent.startsWith("The file does not say")) $("ferr").textContent = "";
     if (fit) plan.fitNext = true;
-    plan.flow();
+    if (!S.crew || S.crew.done) plan.flow();
+    if (S.OUT.res && S.reportKind !== "ai") { S.report = ruleReport().join("\n\n"); S.reportKind = "rules"; S.reportBy = rulesBy(); }
   } catch (err) {
     S.OUT = null; $("ferr").textContent = "The layout could not be finished: " + String(err.message || err).split("\n").slice(-2).join(" ");
   }
@@ -331,8 +423,9 @@ class Plan {
     const W = this.stage.clientWidth, H = this.stage.clientHeight, ex = this.extents();
     if (!ex) return;
     const [x0, y0, x1, y1] = ex, pad = W < 600 ? 18 : 48;
-    const s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0));
-    this.view = {s, x: (x0 + x1) / 2 - W / 2 / s, y: (y0 + y1) / 2 + H / 2 / s};
+    const bar = this.stage.querySelector(".runbar:not(.hide)"), padB = bar ? bar.offsetHeight + 28 : pad;
+    const s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - pad - padB) / Math.max(1, y1 - y0));
+    this.view = {s, x: (x0 + x1) / 2 - W / 2 / s, y: (y0 + y1) / 2 + (H - pad - padB) / 2 / s + pad / s};
   }
   zoomTo(s, cx, cy) { if (!this.view) return; const fx = this.view.x + cx / this.view.s, fy = this.view.y - cy / this.view.s; this.view.s = Math.max(0.2, Math.min(400, s)); this.view.x = fx - cx / this.view.s; this.view.y = fy + cy / this.view.s; this.draw(); }
   centre(x, y) { if (!this.view) return; const W = this.stage.clientWidth, H = this.stage.clientHeight; this.view.x = x - W / 2 / this.view.s; this.view.y = y + H / 2 / this.view.s; this.draw(); }
@@ -341,7 +434,7 @@ class Plan {
   draw() {
     const W = this.stage.clientWidth, H = this.stage.clientHeight, dpr = devicePixelRatio || 1;
     if (!W || !H) return;
-    this.canvas.width = W * dpr; this.canvas.height = H * dpr;
+    if (this.canvas.width !== Math.round(W * dpr) || this.canvas.height !== Math.round(H * dpr)) { this.canvas.width = Math.round(W * dpr); this.canvas.height = Math.round(H * dpr); }
     const c = this.canvas.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
     if (this.fitNext || !this.view) { this.fit(); this.fitNext = false; }
     if (!this.view) return;
@@ -353,73 +446,143 @@ class Plan {
 }
 
 const ZC = () => [css("--acc"), "#7A5BC2", "#1F8A6A", "#C07A2C", "#B53A3A", "#4A4F8C"];
-function paintDesign(c, X, Y, s, p) {
-  const L = S.LOAD;
+// Layers that do not change while you watch are drawn once and kept, so a large drawing stays smooth
+const layerCache = {bg: {key: "", cv: null}, ink: {key: "", cv: null, n: 0}};
+let crewIds = 0;
+function cached(slot, key, W, H, draw) {
+  const dpr = devicePixelRatio || 1, L = layerCache[slot];
+  if (L.key !== key || !L.cv) {
+    L.cv = L.cv || document.createElement("canvas");
+    L.cv.width = W * dpr; L.cv.height = H * dpr;
+    const g = L.cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    L.key = key; L.n = 0;
+  }
+  const g = L.cv.getContext("2d"); draw && draw(g, L);
+  return L.cv;
+}
+function paintDesign(c, X, Y, s, p, W, H) {
+  const L = S.LOAD, B = S.backdrop, C = S.crew && (S.crew.active || S.crew.pending) ? S.crew : null, t = C ? C.t : Infinity;
+  const wall = css("--wall"), mut = css("--mut"), acc = css("--acc"), warn = css("--warn");
+  // the preview: the file as it came in
+  if (B) {
+    let al = 1;
+    if (L) al = B.kind === "pdf" ? (C && !C.pending ? Math.max(0, 0.55 - 0.5 * Math.min(1, t / (C.T * 0.33))) : C ? 0.55 : 0) : 0.32;
+    if (al > 0) {
+      const [bx0, by0, bx1, by1] = backdropBox();
+      c.globalAlpha = al; c.imageSmoothingQuality = "high";
+      c.drawImage(B.src, X(bx0), Y(by1), X(bx1) - X(bx0), Y(by0) - Y(by1));
+      c.globalAlpha = 1;
+    }
+    if (S.trace && !L) {
+      const f = backdropFt(); c.strokeStyle = acc; c.globalAlpha = 0.8; c.lineWidth = 1.4; c.beginPath();
+      for (const g of S.trace.segs) { c.moveTo(X(g[0] * f), Y(-g[1] * f)); c.lineTo(X(g[2] * f), Y(-g[3] * f)); }
+      c.stroke(); c.globalAlpha = 1;
+    }
+  }
   if (!L) return;
   const k = (S.OUT ? S.OUT.mmpu : L.info.mm_per_unit) / 304.8;
-  const wall = css("--wall"), mut = css("--mut"), acc = css("--acc"), warn = css("--warn");
-  // the drawing: walls strong, the rest faint
-  for (const [n, pls] of Object.entries(L.bg)) {
-    const w = S.walls.has(n) || n === "AI-ROOMS";
-    c.strokeStyle = w ? wall : mut; c.globalAlpha = w ? 0.85 : 0.25; c.lineWidth = w ? 1 : 0.6;
-    c.beginPath();
-    for (const pl of pls) { c.moveTo(X(pl[0] * k), Y(pl[1] * k)); for (let i = 2; i < pl.length; i += 2) c.lineTo(X(pl[i] * k), Y(pl[i + 1] * k)); }
-    c.stroke();
+  const vkey = [W, H, devicePixelRatio, s.toFixed(6), X(0).toFixed(2), Y(0).toFixed(2), document.documentElement.dataset.theme || ""].join("|");
+  // the drawing: walls strong, the rest faint. While the crew works, everything starts faint and the reader inks the walls.
+  if (!(C && B && B.kind !== "pdf")) {
+    const bkey = [vkey, !!C, k, [...S.walls].join(","), L.info.entities, S.fileName].join("|");
+    c.drawImage(cached("bg", bkey, W, H, (g, Lc) => {
+      if (Lc.n) return; Lc.n = 1;
+      for (const [n, pls] of Object.entries(L.bg)) {
+        const w = !C && (S.walls.has(n) || n === "AI-ROOMS");
+        g.strokeStyle = w ? wall : mut; g.globalAlpha = w ? 0.85 : C ? 0.2 : 0.25; g.lineWidth = w ? 1 : 0.6;
+        g.beginPath();
+        for (const pl of pls) { g.moveTo(X(pl[0] * k), Y(pl[1] * k)); for (let i = 2; i < pl.length; i += 2) g.lineTo(X(pl[i] * k), Y(pl[i + 1] * k)); }
+        g.stroke();
+      }
+    }), 0, 0, W, H);
   }
-  c.globalAlpha = 1;
+  if (C && C.pending) return;
+  if (C) {
+    // walls the reader has finished are inked once into a kept layer; the ones in progress are drawn each frame
+    C.id = C.id || ++crewIds;
+    const done = countBelow(C.wallT1, t);
+    c.drawImage(cached("ink", vkey + "|" + C.id, W, H, (g, Lc) => {
+      if (Lc.n >= done) return;
+      g.strokeStyle = wall; g.globalAlpha = 0.9; g.lineWidth = 1.1; g.beginPath();
+      for (let j = Lc.n; j < done; j++) { const pl = C.walls[j].pl; g.moveTo(X(pl[0]), Y(pl[1])); for (let i = 2; i < pl.length; i += 2) g.lineTo(X(pl[i]), Y(pl[i + 1])); }
+      g.stroke(); Lc.n = done;
+    }), 0, 0, W, H);
+    const n = countBelow(C.wallT0, t);
+    c.strokeStyle = wall; c.globalAlpha = 0.9; c.lineWidth = 1.1; c.beginPath();
+    for (let j = done; j < n; j++) {
+      const w = C.walls[j], pl = w.pl;
+      c.moveTo(X(pl[0]), Y(pl[1]));
+      if (t < w.t1) {
+        const f = (t - w.t0) / Math.max(1e-6, w.t1 - w.t0), seg = (pl.length / 2 - 1) * f, whole = Math.floor(seg);
+        for (let i = 1; i <= whole; i++) c.lineTo(X(pl[2 * i]), Y(pl[2 * i + 1]));
+        const r = seg - whole, i0 = 2 * whole;
+        if (i0 + 3 < pl.length) c.lineTo(X(pl[i0] + (pl[i0 + 2] - pl[i0]) * r), Y(pl[i0 + 1] + (pl[i0 + 3] - pl[i0 + 1]) * r));
+      } else for (let i = 2; i < pl.length; i += 2) c.lineTo(X(pl[i]), Y(pl[i + 1]));
+    }
+    c.stroke(); c.globalAlpha = 1;
+  }
   const R = S.OUT && S.OUT.res;
   if (!R) return;
   // rooms, tinted by type
   S.OUT.spaces.forEach((sp, i) => {
-    const r = R.rooms[i], b = (sp.outline_mm || sp.boundary_mm);
+    if (C && t < C.rt[i]) return;
+    const r = R.rooms[i], b = (sp.outline_mm || sp.boundary_mm), fade = C ? Math.min(1, (t - C.rt[i]) / 0.5) : 1;
     c.beginPath(); b.forEach(([x, y], j) => j ? c.lineTo(X(x / 304.8), Y(y / 304.8)) : c.moveTo(X(x / 304.8), Y(y / 304.8))); c.closePath();
-    c.fillStyle = TYPE_COL[r.type] || mut; c.globalAlpha = S.sel === i ? 0.3 : S.hl === i ? 0.22 : 0.1; c.fill(); c.globalAlpha = 1;
-    if (r.flags.length) { c.setLineDash([5, 4]); c.strokeStyle = warn; c.lineWidth = 1.3; c.stroke(); c.setLineDash([]); }
+    c.fillStyle = TYPE_COL[r.type] || mut; c.globalAlpha = (S.sel === i ? 0.3 : S.hl === i ? 0.22 : 0.1) * fade; c.fill(); c.globalAlpha = 1;
+    if (r.flags.length && (!C || t >= C.ft[i])) { c.setLineDash([5, 4]); c.strokeStyle = warn; c.lineWidth = 1.3; c.stroke(); c.setLineDash([]); }
     if (S.sel === i) { c.strokeStyle = acc; c.lineWidth = 2.4; c.stroke(); }
     else if (S.hl === i) { c.strokeStyle = acc; c.lineWidth = 1.4; c.stroke(); }
   });
   // ducts, flowing out from each AHU
   const zc = {}, cols = ZC(); R.ahus.forEach((a, i) => zc[a.id] = cols[i % cols.length]);
   const far = {};
-  if (p < 1) for (const g of R.segments) { const a = R.ahus.find(h => h.id === g.zone); if (a) { g._d = Math.min(Math.hypot(g.x1 - a.x, g.y1 - a.y), Math.hypot(g.x2 - a.x, g.y2 - a.y)); far[g.zone] = Math.max(far[g.zone] || 1, g._d); } }
+  if (!C && p < 1) for (const g of R.segments) { const a = R.ahus.find(h => h.id === g.zone); if (a) { g._d = Math.min(Math.hypot(g.x1 - a.x, g.y1 - a.y), Math.hypot(g.x2 - a.x, g.y2 - a.y)); far[g.zone] = Math.max(far[g.zone] || 1, g._d); } }
   c.lineCap = "butt";
-  for (const g of R.segments) {
+  R.segments.forEach((g, j) => {
     let x2 = g.x2, y2 = g.y2, x1 = g.x1, y1 = g.y1;
-    if (p < 1 && g._d !== undefined) {
+    if (C) {
+      if (t < C.segT[j]) return;
+      if (C.segRev[j]) [x1, y1, x2, y2] = [x2, y2, x1, y1];
+      const f = Math.min(1, (t - C.segT[j]) / Math.max(1e-6, C.segE[j] - C.segT[j])); x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f;
+    } else if (p < 1 && g._d !== undefined) {
       const t0 = g._d / (far[g.zone] || 1) * 0.85;
-      if (p < t0) continue;
+      if (p < t0) return;
       const a = R.ahus.find(h => h.id === g.zone);
       if (Math.hypot(x2 - a.x, y2 - a.y) < Math.hypot(x1 - a.x, y1 - a.y)) [x1, y1, x2, y2] = [x2, y2, x1, y1];
       const f = Math.min(1, (p - t0) / 0.15); x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f;
     }
     c.strokeStyle = zc[g.zone] || acc; c.globalAlpha = 0.62; c.lineWidth = Math.max(1.2, g.size_mm[0] / 304.8 * s);
     c.beginPath(); c.moveTo(X(x1), Y(y1)); c.lineTo(X(x2), Y(y2)); c.stroke();
-  }
+  });
   c.globalAlpha = 1;
   // diffusers and terminals
-  if (p > 0.7) {
+  if (C || p > 0.7) {
     const e = Math.max(2.4, s), bg = css("--bg");
-    c.globalAlpha = Math.min(1, (p - 0.7) / 0.3); c.lineWidth = 1;
-    for (const t of R.terminals) {
-      if (t.kind === "plenum_inlet") continue;
-      const x = X(t.x), y = Y(t.y);
+    c.globalAlpha = C ? 1 : Math.min(1, (p - 0.7) / 0.3); c.lineWidth = 1;
+    R.terminals.forEach((tm, j) => {
+      if (tm.kind === "plenum_inlet") return;
+      if (C && t < C.termT[j]) return;
+      const x = X(tm.x), y = Y(tm.y);
       c.strokeStyle = acc; c.fillStyle = bg;
-      if (t.kind === "floor_swirl") { c.beginPath(); c.arc(x, y, e * 0.8, 0, 7); c.fill(); c.stroke(); }
-      else if (t.kind === "beam") { c.fillRect(x - 2 * s, y - s, 4 * s, 2 * s); c.strokeRect(x - 2 * s, y - s, 4 * s, 2 * s); }
-      else { c.fillRect(x - e, y - e, 2 * e, 2 * e); c.strokeRect(x - e, y - e, 2 * e, 2 * e); if (t.kind === "diffuser") { c.beginPath(); c.moveTo(x - e, y - e); c.lineTo(x + e, y + e); c.moveTo(x + e, y - e); c.lineTo(x - e, y + e); c.stroke(); } }
-    }
+      if (tm.kind === "floor_swirl") { c.beginPath(); c.arc(x, y, e * 0.8, 0, 7); c.fill(); c.stroke(); }
+      else if (tm.kind === "beam") { c.fillRect(x - 2 * s, y - s, 4 * s, 2 * s); c.strokeRect(x - 2 * s, y - s, 4 * s, 2 * s); }
+      else { c.fillRect(x - e, y - e, 2 * e, 2 * e); c.strokeRect(x - e, y - e, 2 * e, 2 * e); if (tm.kind === "diffuser") { c.beginPath(); c.moveTo(x - e, y - e); c.lineTo(x + e, y + e); c.moveTo(x + e, y - e); c.lineTo(x - e, y + e); c.stroke(); } }
+      if (C && !REDUCED && t - C.termT[j] < 0.4) { const q = (t - C.termT[j]) / 0.4; c.globalAlpha = 1 - q; c.beginPath(); c.arc(x, y, e + 10 * q, 0, 7); c.stroke(); c.globalAlpha = 1; }
+    });
     c.globalAlpha = 1;
   }
   // AHUs
-  for (const a of R.ahus) {
+  R.ahus.forEach((a, j) => {
+    if (C && t < C.ahuT[j]) return;
     const Lw = a.size_mm[0] / 304.8 * s, Wd = a.size_mm[1] / 304.8 * s;
     c.fillStyle = zc[a.id]; c.fillRect(X(a.x) - Lw / 2, Y(a.y) - Wd / 2, Lw, Wd);
     c.fillStyle = "#fff"; c.font = "600 11px 'Instrument Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
     if (Lw > 26) c.fillText(a.id.replace("AHU-", "AHU "), X(a.x), Y(a.y));
-  }
+  });
   // room names when there is room for them
   c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = css("--ink");
-  S.OUT.spaces.forEach(sp => {
+  S.OUT.spaces.forEach((sp, i) => {
+    if (C && t < C.rt[i]) return;
     const b = sp.boundary_mm, w = Math.abs(b[1][0] - b[0][0]) / 304.8 * s, h = Math.abs(b[2][1] - b[1][1]) / 304.8 * s;
     if (w < 80 || h < 34 || sp.outline_mm) return;
     c.font = "500 12px 'Instrument Sans', sans-serif"; c.globalAlpha = 0.8;
@@ -427,10 +590,12 @@ function paintDesign(c, X, Y, s, p) {
     c.fillText(name, X((b[0][0] + b[2][0]) / 2 / 304.8), Y((b[0][1] + b[2][1]) / 2 / 304.8));
   });
   c.globalAlpha = 1; c.textAlign = "start"; c.textBaseline = "alphabetic";
+  if (C && C.active) drawCursors(c, C, X, Y, css("--ink"), css("--surface"));
 }
 
 function designExtents() {
   const L = S.LOAD;
+  if (S.backdrop && (!L || (S.backdrop.kind === "pdf" && ((S.crew && !S.crew.done) || !S.OUT?.spaces?.length)))) return backdropBox();
   if (!L) return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const take = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
@@ -483,44 +648,211 @@ function selectRoom(i, centre) {
 }
 $("zin").onclick = () => plan.zoom(1.4); $("zout").onclick = () => plan.zoom(1 / 1.4); $("zfit").onclick = () => { plan.fit(); plan.draw(); };
 
+// ---------------- the crew: agents that show the work ----------------
+const CA = () => (S.crew && S.crew.active ? S.crew : null);
+const roomOn = i => { const C = CA(); return !C || C.t >= C.rt[i]; };
+const numsOn = i => { const C = CA(); return !C || C.t >= C.nt[i]; };
+const flagOn = i => { const C = CA(); return !C || C.t >= C.ft[i]; };
+const ahuOn = j => { const C = CA(); return !C || C.t >= C.ahuT[j]; };
+let crewRaf = 0, crewLast = 0, crewUiT = 0;
+
+// While the engine works, the bar is already in place, so the plan does not jump when the crew starts
+function crewPending() {
+  if (!crewWanted()) return;
+  S.crew = {pending: true, t: 0};
+  $("runbar").classList.remove("hide");
+  $("runphase").textContent = "The engine is reading the file"; $("runtime").textContent = ""; $("runfill").style.width = "0%";
+  plan.fitNext = true;
+}
+function startCrew() {
+  const skip = S.crew && S.crew.skip;
+  stopCrew();
+  if (skip) { renderAll(); return; }
+  const R = S.OUT && S.OUT.res;
+  if (!R || !crewWanted()) { renderAll(); return; }
+  const k = S.OUT.mmpu / 304.8, walls = [];
+  for (const [n, pls] of Object.entries(S.LOAD.bg)) {
+    if (!(S.walls.has(n) || n === "AI-ROOMS")) continue;
+    for (const pl of pls) { if (pl.length < 4) continue; const a = new Float64Array(pl.length); for (let i = 0; i < pl.length; i++) a[i] = pl[i] * k; walls.push(a); }
+  }
+  const C = buildCrew({R, spaces: S.OUT.spaces, walls, area: R.summary.area_sqft});
+  if (S.source === "ai") C.agents[0].tag = "AI";
+  C.active = true; C.playing = true;
+  S.crew = C;
+  if (S.reportKind !== "ai") { S.reportParts = ruleReport(); S.report = ""; S.reportKind = "rules"; S.reportBy = ""; }
+  const opening = innerWidth >= 1024 && $("sched").dataset.open !== "true", wasShown = !$("runbar").classList.contains("hide");
+  if (opening) toggleSched(true);
+  $("runbar").classList.remove("hide");
+  if (!wasShown) plan.fit();
+  if (opening) setTimeout(() => { plan.fit(); plan.draw(); }, 260);
+  renderRunbar();
+  crewLast = performance.now(); crewUiT = 0;
+  crewRaf = requestAnimationFrame(crewFrame);
+  renderAll(); renderCrew();
+}
+function crewFrame(now) {
+  const C = S.crew;
+  if (!C || !C.active) return;
+  const dt = Math.max(0, Math.min(0.1, (now - crewLast) / 1000)); crewLast = Math.max(crewLast, now);
+  if (C.playing) C.t += dt * (+S.crewSpeed || 1);
+  if (C.t >= C.T) { finishCrew(); return; }
+  plan.draw();
+  if (now - crewUiT > 160) { crewUiT = now; crewUi(); }
+  crewRaf = requestAnimationFrame(crewFrame);
+}
+function crewUi() {
+  const C = S.crew;
+  if (S.reportKind === "rules" && S.reportParts) {
+    const n = Math.round(reportShare(C, C.t) * S.reportParts.length);
+    const txt = S.reportParts.slice(0, n).join("\n\n");
+    if (txt !== S.report) { S.report = txt; if (document.documentElement.dataset.view === "report") renderReport(); }
+  }
+  renderAll(); renderCrew(); renderRunbar();
+}
+function finishCrew() {
+  const C = S.crew;
+  if (!C) return;
+  cancelAnimationFrame(crewRaf);
+  C.t = C.T; C.active = false; C.playing = false; C.done = true;
+  $("runbar").classList.add("hide");
+  if (S.reportKind === "rules" && S.OUT?.res) { S.report = ruleReport().join("\n\n"); S.reportBy = rulesBy(); }
+  renderAll(); renderCrew(); renderReport();
+}
+function stopCrew() {
+  cancelAnimationFrame(crewRaf);
+  S.crew = null;
+  $("runbar").classList.add("hide");
+  renderCrew();
+}
+
+function renderCrew() {
+  const C = S.crew, sec = $("crewsec");
+  if (!C || C.pending || !S.OUT?.res) { sec.classList.add("hide"); return; }
+  sec.classList.remove("hide");
+  const R = S.OUT.res, sp = S.OUT.spaces;
+  $("crewlist").innerHTML = C.agents.map(a => {
+    const [txt, pr] = agentStatus(C, a, C.t, R, sp);
+    const on = C.active && pr > 0 && pr < 1;
+    return `<li class="${on ? "on" : pr >= 1 ? "done" : ""}"><span class="sw" style="background:${a.col}"></span><span class="t"><b>${esc(a.name)}<em class="tag">${a.tag}</em></b><span>${esc(txt)}</span></span><span class="meter" aria-hidden="true"><i style="width:${Math.round(pr * 100)}%"></i></span></li>`;
+  }).join("");
+  const share = C.nDraft > C.nCur ? ` ${C.nDraft} drafters share ${C.nCur} cursors.` : "";
+  $("crewhint").textContent = C.active ? (C.playing ? PHASES.filter(([, r]) => C.t >= r[0] * C.T).pop()?.[0] || "Starting" : "Paused") : "Finished";
+  $("crewnote").textContent = `${C.nDraft} drafters for ${fmt(R.summary.area_sqft)} sq ft: at least 4, and one for each 3,000 sq ft.${share}` + (C.done ? " Every step replayed the engine's real result." : "");
+  $("crewreplay").classList.toggle("hide", !C.done);
+}
+function renderRunbar() {
+  const C = S.crew;
+  if (!C || !C.active) return;
+  $("runfill").style.width = (C.t / C.T * 100).toFixed(2) + "%";
+  $("runphase").textContent = C.playing ? (PHASES.filter(([, r]) => C.t >= r[0] * C.T).pop()?.[0] || "Starting") : "Paused";
+  $("runtime").textContent = `${Math.ceil((C.T - C.t) / (+S.crewSpeed || 1))} s left`;
+  $("runplay").setAttribute("aria-label", C.playing ? "Pause" : "Play");
+  $("runplay").dataset.state = C.playing ? "play" : "pause";
+  document.querySelectorAll("[data-spd]").forEach(b => b.setAttribute("aria-pressed", b.dataset.spd === S.crewSpeed));
+}
+$("runtrack").innerHTML = PHASES.map(([n, r]) => `<span style="left:${r[0] * 100}%" title="${n}"></span>`).join("") + `<i id="runfill"></i>`;
+$("runplay").onclick = () => { const C = S.crew; if (!C?.active) return; C.playing = !C.playing; crewLast = performance.now(); renderRunbar(); renderCrew(); };
+$("runskip").onclick = () => { if (S.crew?.pending) { S.crew.skip = true; $("runphase").textContent = "The result will show at once"; } else finishCrew(); };
+$("crewreplay").onclick = () => { if (!crewWanted()) { S.crewSpeed = "1"; syncSpeed(); } startCrew(); };
+function setSpeed(v) {
+  S.crewSpeed = v; try { localStorage.setItem("plenum.crew.speed", v); } catch (e) {}
+  syncSpeed();
+  if (v === "off" && S.crew?.active) finishCrew();
+}
+function syncSpeed() { $("crewspeed").value = S.crewSpeed; renderRunbar(); }
+document.querySelectorAll("[data-spd]").forEach(b => b.onclick = () => setSpeed(b.dataset.spd));
+$("crewspeed").onchange = e => setSpeed(e.target.value);
+
+// The report the Report agent writes from the rules, without AI
+function ruleReport() {
+  const R = S.OUT.res, Sm = R.summary, sp = S.OUT.spaces, B = DATA.basis;
+  const kinds = Object.entries(Sm.terminals).filter(([k]) => k !== "plenum_inlet");
+  const KN = {diffuser: "supply diffusers", floor_swirl: "floor swirl diffusers", beam: "chilled beams", column_unit: "column units"};
+  const flagged = sp.map((s, i) => ({s, r: R.rooms[i]})).filter(x => x.r.flags.length);
+  const sf = Sm.area_sqft && Sm.cooling_tr ? Math.round(Sm.area_sqft / Sm.cooling_tr) : 0;
+  return [
+    `## Project\n\nFile: ${S.fileName}. Plenum found ${sp.length} rooms on a floor of ${fmt(Sm.area_sqft)} sq ft.`,
+    `## Cooling and air\n\nThe floor needs **${fmt1(Sm.cooling_tr)} TR** of cooling${sf ? `, which is about ${fmt(sf)} sq ft for each TR` : ""}. The rooms need ${fmt(Sm.supply_cfm)} CFM of supply air. The AHUs supply ${fmt(Sm.ahu_air_cfm)} CFM. Outdoor air is ${fmt(Sm.outdoor_air_cfm)} CFM.`,
+    `## Systems by zone\n\n` + Object.entries(S.zones).map(([z, y]) => `- ${ZONE_NAME[z]}: ${SYS_NAME[y]}`).join("\n"),
+    `## Equipment\n\n` + (R.ahus.length ? R.ahus.map(a => `- ${a.id.replace("AHU-", "AHU ")}: ${fmt(a.cfm)} CFM, ${fmt1(a.tr)} TR, serves ${a.rooms} rooms${a.model ? ` (${a.model})` : ""}`).join("\n") : "No AHUs. The systems chosen do not need them."),
+    `## Air distribution\n\n` + (kinds.length ? kinds.map(([k, n]) => `- ${fmt(n)} ${KN[k] || k.replace(/_/g, " ")}`).join("\n") : "No terminals.") +
+      (Object.keys(Sm.duct_length_ft || {}).length ? `\n\nDuct length: ${Object.entries(Sm.duct_length_ft).map(([k, v]) => `${k} ${fmt(v)} ft`).join(", ")}.` : ""),
+    `## Rooms to check\n\n` + (flagged.length ? flagged.map(x => `- ${x.s.name} (${x.s.number}): ${x.r.flags.map(plainFlag).join(". ")}`).join("\n") : "No room needs checking."),
+    `## Assumptions\n\n- Room temperature ${B.indoor_design.cooling_db_degC} °C, ${B.indoor_design.rh_percent}% relative humidity.\n- Lighting ${B.internal_loads.lighting_w_per_sqft} W and equipment ${B.internal_loads.equipment_w_per_sqft} W for each sq ft.\n- These are starting values. An MEP engineer must check them, and the outdoor design conditions, before real use.`,
+    `## Next steps\n\n1. Check the rooms in the list above and set the correct room types.\n2. Get the outdoor design conditions for the project city.\n3. Give the layout files to the MEP engineer for a full load calculation and duct sizing check.`
+  ];
+}
+const rulesBy = () => `Written by the Report agent from Plenum's rules, without AI, on ${new Date().toLocaleDateString("en-IN", {day: "numeric", month: "long", year: "numeric"})}. Every number comes from the Plenum engine, version ${VERSION}. For a report in full sentences, use Write with AI.`;
+
+// Legend: every symbol on the plan. While the crew works, the Legend agent adds each one when it is first drawn.
+const SYM = {
+  diffuser: `<svg viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" fill="none" stroke="var(--acc)" stroke-width="1.3"/><path d="M1 1l10 10M11 1L1 11" stroke="var(--acc)" stroke-width="1.1"/></svg>`,
+  floor_swirl: `<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`,
+  beam: `<svg viewBox="0 0 12 12"><rect x="0.8" y="3.5" width="10.4" height="5" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`,
+  other: `<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`
+};
+const KIND_LABEL = {diffuser: "Supply diffuser", floor_swirl: "Floor swirl diffuser", beam: "Chilled beam", column_unit: "Column unit"};
+function legendHtml(R) {
+  const cols = ZC(), C = CA(), when = new Map(C ? C.legend.map(l => [l.key, l.t]) : []);
+  const items = [];
+  R.ahus.forEach((a, i) => items.push([`ahu:${a.id}`, `<i style="background:${cols[i % cols.length]}"></i>${esc(a.id.replace("AHU-", "AHU "))} and its ducts`]));
+  [...new Set(R.terminals.map(t => t.kind).filter(k => k !== "plenum_inlet"))].forEach(k => items.push([`term:${k}`, `${SYM[k] || SYM.other}${esc(KIND_LABEL[k] || k.replace(/_/g, " "))}`]));
+  if (R.rooms.some(r => r.flags.length)) items.push(["check", `<i style="background:none;border-top:2px dashed var(--warn);height:0"></i>Room to check`]);
+  return items.filter(([k]) => !C || (when.has(k) && C.t >= when.get(k)))
+    .map(([k, h]) => `<span${C && C.t - when.get(k) < 0.8 ? ' class="new"' : ""}>${h}</span>`).join("");
+}
+
 // ---------------- numbers, rooms, legend ----------------
 function renderAll() {
   const R = S.OUT && S.OUT.res, Sm = R ? R.summary : null;
-  const has = !!S.LOAD;
+  const has = !!S.LOAD || !!S.backdrop, C = CA(), t = C ? C.t : 0;
   $("empty").classList.toggle("hide", has); $("zoombar").classList.toggle("hide", !has);
   if (R) {
-    const cols = ZC();
-    $("legend").innerHTML = R.ahus.map((a, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(a.id.replace("AHU-", "AHU "))}</span>`).join("") +
-      `<span><i style="background:none;border-top:2px dashed var(--warn);height:0"></i>Room to check</span>`;
-    $("legend").classList.remove("hide");
-    const rows = S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => S.filter === "all" || x.r.flags.length);
-    $("rooms").innerHTML = rows.map(({sp, r, i}) => `<tr data-i="${i}"${S.sel === i ? ' class="sel"' : ""}><td class="num">${esc(sp.number)}</td><td>${esc(sp.name)}</td><td><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}">${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${r.air_cfm || r.cfm ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${r.terminals || "–"}</td><td>${esc((r.zone || "–").replace("AHU-", "AHU "))}</td><td class="flag">${esc(r.flags.map(plainFlag).join(". "))}</td></tr>`).join("") ||
-      `<tr><td colspan="9" class="hint">No rooms need checking.</td></tr>`;
-    $("schedcount").textContent = `${S.OUT.spaces.length} rooms`;
-    $("fcheck").textContent = Sm.rooms_to_review ? `To check (${Sm.rooms_to_review})` : "To check";
+    const lg = legendHtml(R);
+    $("legend").innerHTML = lg;
+    $("legend").classList.toggle("hide", !lg);
+    const rows = S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => roomOn(x.i) && (S.filter === "all" || (x.r.flags.length && flagOn(x.i))));
+    $("rooms").innerHTML = rows.map(({sp, r, i}) => {
+      const n = numsOn(i), cls = [S.sel === i ? "sel" : "", C && t - C.rt[i] < 0.7 ? "new" : "", C && n && t - C.nt[i] < 0.7 ? "upd" : ""].filter(Boolean).join(" ");
+      return `<tr data-i="${i}"${cls ? ` class="${cls}"` : ""}><td class="num">${esc(sp.number)}</td><td>${esc(sp.name)}</td><td><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}"${C ? " disabled" : ""}>${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${n && r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${n && (r.air_cfm || r.cfm) ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${n && r.terminals ? r.terminals : "–"}</td><td>${n ? esc((r.zone || "–").replace("AHU-", "AHU ")) : "–"}</td><td class="flag">${flagOn(i) ? esc(r.flags.map(plainFlag).join(". ")) : ""}</td></tr>`;
+    }).join("") ||
+      `<tr><td colspan="9" class="hint">${C ? "The room list agent adds rooms as the reader finds them." : "No rooms need checking."}</td></tr>`;
+    $("schedcount").textContent = C ? `${rows.length} of ${S.OUT.spaces.length} rooms` : `${S.OUT.spaces.length} rooms`;
+    const nChk = C ? R.rooms.filter((r, i) => r.flags.length && flagOn(i)).length : Sm.rooms_to_review;
+    $("fcheck").textContent = nChk ? `To check (${nChk})` : "To check";
   } else {
     $("legend").classList.add("hide");
     $("rooms").innerHTML = `<tr><td colspan="9" class="hint">${has ? "No rooms yet. Open Walls and rooms on the left and tick the layers that hold the walls." : "Open a floor plan to see its rooms."}</td></tr>`;
     $("schedcount").textContent = "";
   }
-  $("save").disabled = !R;
+  $("save").disabled = !R || !!C;
   renderInspector();
   renderAsk();
   plan.draw();
 }
 
 function renderInspector() {
-  const R = S.OUT && S.OUT.res, Sm = R ? R.summary : null;
-  const nd = Sm ? Object.entries(Sm.terminals).filter(([k]) => k !== "plenum_inlet").reduce((a, [, v]) => a + v, 0) : 0;
+  const R = S.OUT && S.OUT.res, C = CA();
+  let Sm = R ? R.summary : null;
+  let nd = Sm ? Object.entries(Sm.terminals).filter(([k]) => k !== "plenum_inlet").reduce((a, [, v]) => a + v, 0) : 0, nRooms = S.OUT?.spaces?.length || 0;
+  if (R && C) {
+    // while the crew works, the numbers count up as the rooms are finished
+    let tr = 0, area = 0, chk = 0;
+    S.OUT.spaces.forEach((sp, i) => { if (roomOn(i)) area += sp.area_sqft; const L = C.roomTermT[i]; tr += (R.rooms[i].tr || 0) * (L.length ? countBelow(L, C.t) / L.length : numsOn(i) ? 1 : 0); if (R.rooms[i].flags.length && flagOn(i)) chk++; });
+    nd = countBelow(C._ts || (C._ts = [...C.termT].filter(isFinite).sort((a, b) => a - b)), C.t);
+    nRooms = countBelow(C.rtSorted, C.t);
+    const ahus = R.ahus.filter((_, j) => ahuOn(j));
+    Sm = {cooling_tr: tr, ahu_air_cfm: ahus.reduce((a, h) => a + h.cfm, 0), area_sqft: area, ahus: ahus.length, rooms_to_review: chk};
+  }
   const kp = (v, l, cls) => `<div class="${cls || ""}"><dt>${l}</dt><dd>${v}</dd></div>`;
   $("summary").innerHTML = Sm ?
-    kp(`${fmt1(Sm.cooling_tr)}<small>TR</small>`, "Cooling", "lead") + kp(fmt(Sm.ahu_air_cfm), "Supply air, CFM") + kp(fmt(Sm.area_sqft), "Area, sq ft") +
-    kp(Sm.ahus, "AHUs") + kp(fmt(nd), "Diffusers") + kp(S.OUT.spaces.length, "Rooms") + kp(Sm.rooms_to_review, "Rooms to check", Sm.rooms_to_review ? "warn" : "") :
+    kp(`${fmt1(Sm.cooling_tr)}<small>TR</small>`, C ? "Cooling so far" : "Cooling", "lead") + kp(fmt(Sm.ahu_air_cfm), "Supply air, CFM") + kp(fmt(Sm.area_sqft), "Area, sq ft") +
+    kp(Sm.ahus, "AHUs") + kp(fmt(nd), "Diffusers") + kp(nRooms, "Rooms") + kp(Sm.rooms_to_review, "Rooms to check", Sm.rooms_to_review ? "warn" : "") :
     `<p class="hint" style="grid-column:1/-1">${S.LOAD ? "Working out the layout." : "The cooling, air and equipment for the floor appear here."}</p>`;
   $("ahusec").classList.toggle("hide", !R);
   if (R) {
     const cols = ZC();
-    $("ahulist").innerHTML = R.ahus.map((a, i) => `<li><span class="sw" style="background:${cols[i % cols.length]}"></span><span class="t"><b>${esc(a.id.replace("AHU-", "AHU "))}</b><span>${a.rooms} rooms${a.model ? ", " + esc(a.model) : ""}</span></span><span class="m">${fmt(a.cfm)} CFM<br>${fmt1(a.tr)} TR</span></li>`).join("");
+    $("ahulist").innerHTML = R.ahus.map((a, i) => !ahuOn(i) ? "" : `<li><span class="sw" style="background:${cols[i % cols.length]}"></span><span class="t"><b>${esc(a.id.replace("AHU-", "AHU "))}</b><span>${a.rooms} rooms${a.model ? ", " + esc(a.model) : ""}</span></span><span class="m">${fmt(a.cfm)} CFM<br>${fmt1(a.tr)} TR</span></li>`).join("");
   }
   // selected room
   if (R && S.sel !== null && S.sel !== undefined && S.OUT.spaces[S.sel]) {
@@ -534,7 +866,7 @@ function renderInspector() {
     $("seltype").onchange = e => { S.types[sp.number] = e.target.value; design(); };
   } else $("selroom").innerHTML = `<p class="hint">${R ? "Click a room on the plan or in the schedule to see its numbers here." : "Room details appear here."}</p>`;
   // rooms to check
-  const chk = R ? S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => x.r.flags.length) : [];
+  const chk = R ? S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => x.r.flags.length && flagOn(x.i)) : [];
   $("checksec").classList.toggle("hide", !chk.length);
   $("checkcount").textContent = chk.length ? String(chk.length) : "";
   $("checklist").innerHTML = chk.map(({sp, r, i}) => `<li data-i="${i}"${S.sel === i ? ' class="sel"' : ""}><span class="t"><b>${esc(sp.name)}</b><span>${esc(plainFlag(r.flags[0]))}</span></span><span class="m">${esc(sp.number)}</span></li>`).join("");
@@ -589,6 +921,7 @@ function renderChip() {
   const [st, t] = aiLabel();
   $("aichip").dataset.state = st; $("aichipt").textContent = t.length > 26 ? t.slice(0, 25) + "…" : t;
   $("lockbtn").classList.toggle("hide", !(vault.exists() && vault.unlocked()));
+  renderScanSwitch();
 }
 $("aichip").onclick = () => { if (vault.exists() && !vault.unlocked()) showLock("unlock"); else go("settings"); };
 $("lockbtn").onclick = () => { vault.lock(); toast("Plenum is locked"); };
@@ -752,10 +1085,10 @@ $("pwrite").onclick = async () => {
     const basis = {indoor: DATA.basis.indoor_design, loads: DATA.basis.internal_loads, diffusers: DATA.basis.diffusers, ducts: DATA.basis.ducts, ceiling: DATA.basis.ceiling, system: DATA.basis.system, changed: S.basis};
     const input = {text: `Project file: ${S.fileName}\nSummary: ${JSON.stringify(R.summary)}\nAHUs: ${JSON.stringify(R.ahus.map(a => ({id: a.id, cfm: a.cfm, tr: a.tr, rooms: a.rooms, model: a.model})))}\nZone systems: ${JSON.stringify(Object.fromEntries(Object.entries(S.zones).map(([z, s]) => [ZONE_NAME[z], SYS_NAME[s]])))}\nDesign basis (verify: true means placeholder): ${JSON.stringify(basis)}\nEngine notes: ${JSON.stringify(R.flags)}\n\nRooms (name | type | area | TR | CFM | diffusers | AHU):\n${rooms}`};
     const out = await runAI(S.ai, S.aud === "client" ? "report_client" : "report", input);
-    S.report = out.text;
+    S.report = out.text; S.reportKind = "ai";
     S.reportBy = `Written by ${out.used} on ${new Date().toLocaleDateString("en-IN", {day: "numeric", month: "long", year: "numeric"})}. Every number comes from the Plenum engine, version ${VERSION}.`;
   } catch (err) { $("pdoc").innerHTML = `<h2>The report was not written</h2><p class="bad">${esc(err.message)}</p>`; }
-  b.disabled = false; b.textContent = "Write the report";
+  b.disabled = false; b.textContent = "Write with AI";
   renderReport();
 };
 $("pmd").onclick = () => download(`Plenum_${S.fileName}_report.md`, S.report + "\n\n" + S.reportBy + "\n", "text/markdown");
@@ -934,6 +1267,9 @@ vault.onLock(() => { renderSettings(); renderAll(); if (S.review) renderReview()
 
 // ---------------- start ----------------
 (() => { const i = (() => { try { return localStorage.getItem("plenum.idle"); } catch (e) { return null; } })(); if (i) { $("idle").value = i; vault.setIdle(+i); } })();
+if (!["off", "0.5", "1", "2", "4"].includes(S.crewSpeed)) S.crewSpeed = "1";
+if (REDUCED && !localStorage.getItem("plenum.crew.speed")) S.crewSpeed = "off";
+syncSpeed(); renderScanSwitch();
 renderSettings(); renderAll();
 if (vault.exists()) showLock("unlock");
 startEngine();

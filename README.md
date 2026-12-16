@@ -15,6 +15,23 @@ Open a floor plan and get the HVAC layout: cooling loads, AHUs, ducts with sizes
 
 Supported systems: overhead ducts, open ceiling, underfloor air, slab radiant, chilled beams, column units, and a mix by zone.
 
+## The crew: agents you can watch
+
+When a floor plan opens, Plenum first shows the file as it is (the preview). Then a crew of agents shows the work on the plan:
+
+| Agent | What it does | Needs AI |
+|---|---|---|
+| Reader | Traces the walls and makes the DXF | No (AI only if you read a scan with AI) |
+| Room list | Adds each room to the schedule as the reader finds it, then fills in its numbers | No |
+| Drafters | At least 4, plus 1 for each 3,000 sq ft. Each draws the AHUs, ducts and diffusers in its part of the floor. At most 12 cursors are shown | No |
+| Legend | Adds each symbol to the legend the first time it is drawn | No |
+| Reviewer | Visits every room that needs checking | No |
+| Report | Writes a plain report from the rules, in the Report tab | No |
+
+The engine does the real work first, in a few seconds. The crew then replays that real result at a speed you can watch: about 30 seconds at 1×, with 0.5×, 2× and 4×, pause, and Skip. Set the default, or turn the crew off, in Settings, Agents.
+
+Scans and photos are read with AI, or with the basic tracer (a switch). The basic tracer finds straight dark walls without AI. It does not read room names, so you set the floor width yourself.
+
 ## AI: built-in or your own key
 
 Settings has a switch:
