@@ -32,6 +32,24 @@ The engine does the real work first, in a few seconds. The crew then replays tha
 
 Scans and photos are read with AI, or with the basic tracer (a switch). The basic tracer finds straight dark walls without AI. It does not read room names, so you set the floor width yourself.
 
+## The sheet: drawn like an MEP drawing
+
+The layout is drawn the way an HVAC consultant draws a sheet, on the plan and in the DXF you save:
+
+- one layer per system, with set colours: `M-HVAC-SUPPLY-DUCT` (blue), `M-HVAC-VAV` (red), dampers, flex, insulation, equipment, text and legend
+- double-line ducts with thermal insulation hatch, and acoustic lining on the first part of each main out of the AHU
+- two-line tags, `1400 CFM` over `450X300`, with a leader and arrow
+- a VAV box where a branch leaves a main, a volume control damper where a runout leaves a branch, a fire damper where a main leaves the AHU room, and a flexible duct with a butterfly damper into each diffuser
+- an **HVAC legends** table (No., description, symbol) with only the symbols this layout uses. The Legend agent adds each row the first time a drafter draws its symbol.
+
+The same drawing code drives the AutoCAD LT plugin, so the web app, the DXF and AutoCAD LT match.
+
+## Working with the panels
+
+- The **room schedule** sits in the left panel, under the drawing, so you can watch it fill while the crew works on the right.
+- Drag the edge of either side panel to make it wider or narrower, at any time, also while the crew is drawing. Double-click an edge to reset it. The widths are remembered.
+- After you open a plan, Plenum shows it and waits for **Start**, so you can set the units, systems and wall layers first. Turn on **Auto start** (left panel, the Start card, or Settings) to start as soon as a plan opens.
+
 ## AI: built-in or your own key
 
 Settings has a switch:

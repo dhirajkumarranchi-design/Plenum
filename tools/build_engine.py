@@ -13,7 +13,7 @@ SRC = Path(sys.argv[1] if len(sys.argv) > 1 else "../plenum").resolve()
 py = {}
 for f in sorted((SRC / "core").glob("*.py")):
     py["core/" + f.name] = f.read_text()
-for n in ("dxf_lite.py", "rooms_lite.py", "dxf_write.py", "pdf_plan.py", "review.py", "ai_rooms.py"):
+for n in ("dxf_lite.py", "rooms_lite.py", "dxf_write.py", "sheet_style.py", "pdf_plan.py", "review.py", "ai_rooms.py"):
     py["cad/" + n] = (SRC / "cad" / n).read_text()
 data = {"basis": json.loads((SRC / "data/design_basis.json").read_text()),
         "rt": json.loads((SRC / "data/room_types.json").read_text()),
@@ -22,7 +22,7 @@ data = {"basis": json.loads((SRC / "data/design_basis.json").read_text()),
 GLUE = r'''
 import sys, json, re
 sys.path[:0] = ["/plenum", "/plenum/cad"]
-import dxf_lite, rooms_lite, dxf_write, pdf_plan, review, ai_rooms
+import dxf_lite, rooms_lite, dxf_write, sheet_style, pdf_plan, review, ai_rooms
 from core import layout
 _D = json.loads(DATA_JSON)
 _S = {}
@@ -114,12 +114,13 @@ def p_design(opt):
     spaces, res, rep, info = _design(_S["ents"], _S["info"], o, _S.get("spaces"))
     _S["last"] = (res, spaces, info)
     rj = json.dumps(res, indent=1, sort_keys=True) if res else ""
-    return json.dumps({"rep": rep, "spaces": spaces, "mmpu": info["mm_per_unit"], "rj": rj})
+    sty = sheet_style.for_canvas(res, spaces) if res else None
+    return json.dumps({"rep": rep, "spaces": spaces, "mmpu": info["mm_per_unit"], "rj": rj, "sty": sty})
 
 
 def p_hvac_dxf():
     res, spaces, info = _S["last"]
-    return dxf_write.write(res, spaces, info["mm_per_unit"]) if res else ""
+    return sheet_style.write_dxf(res, spaces, info["mm_per_unit"]) if res else ""
 
 
 def p_review(text, opt):

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/app.css?v=110">
+<link rel="stylesheet" href="css/app.css?v=120">
 <script src="config.js"></script>
 <script src="pyodide/pyodide.js"></script>
 </head>
@@ -68,8 +68,14 @@
           <div class="acts"><button class="btn" type="button" id="another">Open another</button><span id="pdfacts"></span></div>
         </div>
         <p class="err" id="ferr" role="alert"></p>
+        <label class="tog"><input type="checkbox" data-autostart><span class="track" aria-hidden="true"></span><span>Auto start<small>Start reading and drafting as soon as a plan is opened</small></span></label>
       </section>
 
+      <section class="sec" id="schedsec">
+        <div class="sech"><h2>Room schedule</h2><span class="hint num" id="schedcount"></span></div>
+        <div class="seg sm" role="group" aria-label="Show rooms"><button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="check" id="fcheck">To check</button></div>
+        <div class="schedtbl" id="schedbody"><table><thead><tr><th>Room</th><th class="r">Sq ft</th><th class="r">TR</th><th class="r">CFM</th><th class="r">Diff.</th><th>AHU</th></tr></thead><tbody id="rooms"><tr><td colspan="6" class="hint">Open a floor plan to see its rooms.</td></tr></tbody></table></div>
+      </section>
       <details class="sec fold" id="layersd">
         <summary><h2>Walls and rooms</h2></summary>
         <p class="hint">Rooms are traced from the wall layers. Tick more layers if rooms run into each other.</p>
@@ -117,7 +123,14 @@
           <button class="iconbtn" id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
           <button class="iconbtn" id="zfit" aria-label="Fit the plan" title="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
-        <div class="legend hide" id="legend"></div>
+        <div class="startcard hide" id="startcard" role="dialog" aria-labelledby="starth">
+          <h3 id="starth">The plan is open</h3>
+          <p id="startp">Check the units, systems and wall layers on the left, then start. Plenum reads the plan and the crew drafts the HVAC.</p>
+          <div class="acts"><button class="btn pri" id="startgo" type="button">Start</button></div>
+          <label class="tog"><input type="checkbox" data-autostart><span class="track" aria-hidden="true"></span><span>Auto start next time</span></label>
+        </div>
+        <div class="split l" id="splitl" role="separator" aria-orientation="vertical" aria-label="Width of the left panel" tabindex="0"></div>
+        <div class="split r" id="splitr" role="separator" aria-orientation="vertical" aria-label="Width of the right panel" tabindex="0"></div>
         <div class="runbar hide" id="runbar" role="group" aria-label="Crew playback">
           <button class="iconbtn" id="runplay" data-state="play" aria-label="Pause"><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/></svg><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg></button>
           <div class="runmid"><div class="runtop"><b id="runphase">Reading</b><span class="hint num" id="runtime"></span></div><div class="runtrack" id="runtrack"></div></div>
@@ -127,13 +140,7 @@
         <div class="busy hide" id="busy" role="status"><span class="spin"></span><span id="busyt">Working</span></div>
         <div class="tip hide" id="tip"></div>
       </div>
-      <section class="drawer" id="sched" data-open="false">
-        <div class="drawerbar">
-          <button class="drawertoggle" id="schedbar" aria-expanded="false" aria-controls="schedbody"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>Room schedule <span class="hint num" id="schedcount"></span></button>
-          <div class="seg" role="group" aria-label="Show rooms"><button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="check" id="fcheck">To check</button></div>
-        </div>
-        <div class="drawerbody tbl" id="schedbody"><table><thead><tr><th>No.</th><th>Room</th><th>Type</th><th class="r">Area, sq ft</th><th class="r">Cooling, TR</th><th class="r">Air, CFM</th><th class="r">Diffusers</th><th>AHU</th><th>Check</th></tr></thead><tbody id="rooms"><tr><td colspan="9" class="hint">Open a floor plan to see its rooms.</td></tr></tbody></table></div>
-      </section>
+
     </div>
 
     <aside class="side right">
@@ -159,9 +166,13 @@
         <h2>Air handling units</h2>
         <ul class="list" id="ahulist"></ul>
       </section>
+      <section class="sec hide" id="legsec">
+        <div class="sech"><h2>HVAC legends</h2><span class="hint num" id="legcount"></span></div>
+        <div class="legtbl"><table><thead><tr><th>No.</th><th>Description</th><th>Sym</th></tr></thead><tbody id="legrows"></tbody></table></div>
+      </section>
       <section class="sec foot">
         <button class="btn pri wide" id="save" disabled>Save layout files</button>
-        <p class="hint">HVAC as a DXF to overlay on your drawing, the room schedule and a result fingerprint.</p>
+        <p class="hint">The HVAC sheet as a DXF (layers, insulated ducts, tags and the HVAC legends table) to overlay on your drawing, the room schedule and a result fingerprint.</p>
       </section>
     </aside>
   </section>
@@ -292,6 +303,7 @@
         <div class="cardh"><h2>Agents</h2><p class="hint">When a floor plan opens, a crew of agents shows the work on the plan: the reader, the room list, the drafters, the legend, the reviewer and the report. They replay the engine's real result and need no AI. Only the AI scan reader uses AI.</p></div>
         <div class="cardb stack">
           <label class="fld" style="max-width:260px">Show the agents at work<select id="crewspeed"><option value="off">Off, show the result at once</option><option value="0.5">Slow, about 60 seconds</option><option value="1">Normal, about 30 seconds</option><option value="2">Fast, about 15 seconds</option><option value="4">Very fast, about 8 seconds</option></select></label>
+          <label class="tog"><input type="checkbox" data-autostart><span class="track" aria-hidden="true"></span><span>Auto start<small>Off: after you open a plan, press Start when you are ready</small></span></label>
           <span class="fldl">Read scans and photos with</span>
           <div class="switch sm" id="scansw2" data-on="ai" role="group" aria-label="Read scans and photos with">
             <span class="knob" aria-hidden="true"></span>
@@ -323,6 +335,6 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js?v=110"></script>
+<script type="module" src="js/app.js?v=120"></script>
 </body>
 </html>

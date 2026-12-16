@@ -3,10 +3,10 @@ import {PY, DATA, GLUE} from "./engine.js";
 import {vault} from "./vault.js";
 import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js";
 import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js";
-import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=110";
+import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=120";
 
 const CFG = window.PLENUM_CONFIG || {};
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const fmt = n => Math.round(n).toLocaleString("en-IN");
@@ -47,7 +47,7 @@ const S = {
   filter: "all", sel: null, ai: {mode: CFG.serverUrl ? "builtin" : "own", code: "", byok: null}, locked: false,
   pdf: null, aiImage: null, aiRooms: null, review: null, reviewFile: "", report: "", reportBy: "", reportKind: "", aud: "team", hl: null,
   crew: null, backdrop: null, imgFt: 1, trace: null, scan: null,
-  scanMode: localStorage.getItem("plenum.scanmode") || "", crewSpeed: localStorage.getItem("plenum.crew.speed") || "1"
+  scanMode: localStorage.getItem("plenum.scanmode") || "", crewSpeed: localStorage.getItem("plenum.crew.speed") || "1", autoStart: localStorage.getItem("plenum.autostart") === "1", waiting: false
 };
 
 // ---------------- small UI helpers ----------------
@@ -118,7 +118,27 @@ for (const el of [drop, $("stage")]) {
   el.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 }
 
+// Start: after a plan opens, Plenum shows it and waits for Start, unless Auto start is on
+let gateN = 0, gateRes = null;
+function syncAuto() { document.querySelectorAll("[data-autostart]").forEach(i => i.checked = S.autoStart); }
+document.querySelectorAll("[data-autostart]").forEach(i => i.onchange = () => {
+  S.autoStart = i.checked; try { localStorage.setItem("plenum.autostart", S.autoStart ? "1" : "0"); } catch (e) {}
+  syncAuto();
+  if (S.autoStart && gateRes) gateRes(true);
+});
+function gate(text) {
+  if (S.autoStart) return Promise.resolve(true);
+  const n = ++gateN;
+  busy(false); S.waiting = true;
+  $("startp").textContent = text || "Check the units, systems and wall layers on the left, then start. Plenum reads the plan and the crew drafts the HVAC.";
+  $("startcard").classList.remove("hide");
+  $("startgo").focus({preventScroll: true});
+  return new Promise(res => { gateRes = ok => { gateRes = null; S.waiting = false; $("startcard").classList.add("hide"); res(ok && n === gateN); }; });
+}
+$("startgo").onclick = () => gateRes && gateRes(true);
+
 function resetLoad() {
+  gateN++; if (gateRes) gateRes(false);
   stopCrew();
   S.LOAD = null; S.OUT = null; S.types = {}; S.basis = {}; S.pdf = null; S.aiImage = null; S.aiRooms = null;
   S.sel = null; S.hl = null; S.backdrop = null; S.imgFt = 1; S.trace = null; S.scan = null;
@@ -133,7 +153,6 @@ async function openFile(f) {
   if (S.engine === "loading") { pending = f; busy(true, "Starting the engine"); return; }
   if (S.engine === "failed") return;
   resetLoad();
-  if (crewWanted() && innerWidth >= 1024 && $("sched").dataset.open !== "true") toggleSched(true);
   S.fileName = f.name.replace(/\.[^.]+$/, "");
   $("fileinfo").classList.remove("hide"); $("nofile").classList.add("hide"); $("fname").textContent = f.name;
   $("crumb").innerHTML = `<b>${esc(f.name)}</b>`; $("fmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
@@ -167,7 +186,6 @@ function backdropBox() {
 }
 
 async function openDxf(f) {
-  crewPending();
   busy(true, f.size > 6e6 ? `Reading ${(f.size / 1e6).toFixed(0)} MB, this can take up to a minute` : "Reading the drawing");
   await tick();
   const buf = await f.arrayBuffer();
@@ -181,13 +199,16 @@ async function openDxf(f) {
   const u = {0: "no units in file, choose them", 1: "inches", 2: "feet", 4: "millimetres", 5: "centimetres", 6: "metres"}[L.info.units_code] || "unusual units";
   $("fmeta").textContent = `${fmt(L.info.entities)} items, ${Object.keys(L.info.layers).length} layers, ${u}` + (L.mech_layers.length ? `. Mechanical layers set aside: ${L.mech_layers.length}` : "");
   if (L.info.units_code === 0) $("ferr").textContent = "The file does not say its units. Choose them above so the sizes come out right.";
+  busy(false);
+  if (!(await gate())) return;
+  crewPending();
   await design(true);
   startCrew();
 }
 
 async function openPdfFile(f) {
   busy(true, "Opening the PDF");
-  const {openPdf} = await import("./pdfread.js?v=110");
+  const {openPdf} = await import("./pdfread.js?v=120");
   const buf = await f.arrayBuffer();
   const {doc, pages} = await openPdf(buf);
   S.pdf = {doc, pages, n: 1};
@@ -200,11 +221,13 @@ async function openPdfFile(f) {
 $("page").onchange = e => readPdfPage(+e.target.value);
 
 async function readPdfPage(n) {
-  const {readPage, pagePreview} = await import("./pdfread.js?v=110");
+  const {readPage, pagePreview} = await import("./pdfread.js?v=120");
   stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.scan = null; S.sel = null;
   busy(true, "Drawing the preview");
   const pv = await pagePreview(S.pdf.doc, n);
   showBackdrop(pv.canvas, pv.canvas.width, pv.canvas.height, "pdf", pv.ptW, pv.ptH);
+  busy(false);
+  if (!(await gate(`Page ${n} of the PDF is shown. Check the systems on the left, then start: Plenum reads the page and the crew drafts the HVAC.`))) return;
   crewPending();
   busy(true, "Reading page " + n);
   await tick();
@@ -236,7 +259,10 @@ async function openImage(f) {
   const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
   const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(bmp, 0, 0, cv.width, cv.height);
   showBackdrop(cv, cv.width, cv.height, "img");
-  await readScan(cv, `${bmp.width} × ${bmp.height} px picture`);
+  const what = `${bmp.width} × ${bmp.height} px picture`;
+  S.scan = {canvas: cv, what}; $("scanf").classList.remove("hide"); renderScanSwitch();
+  if (!(await gate("A picture holds no lines to read. Choose AI or the basic tracer on the left, then start."))) return;
+  await readScan(cv, what);
 }
 
 const polyArea = p => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0)) / 2;
@@ -251,6 +277,7 @@ document.querySelectorAll("[data-scan]").forEach(b => b.onclick = () => {
   if (scanMode() === b.dataset.scan) return;
   S.scanMode = b.dataset.scan; try { localStorage.setItem("plenum.scanmode", S.scanMode); } catch (e) {}
   renderScanSwitch();
+  if (S.waiting) return;
   if (S.scan) { stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.sel = null; S.imgFt = 1; $("scalef").classList.add("hide"); $("pdfacts").innerHTML = ""; $("ferr").textContent = ""; plan.fitNext = true; renderAll(); readScan(S.scan.canvas, S.scan.what); }
 });
 async function readScan(cv, what) {
@@ -260,7 +287,7 @@ async function readScan(cv, what) {
   if (scanMode() === "ai") return readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
   busy(true, "Tracing the walls");
   await tick();
-  const {traceWalls} = await import("./trace.js?v=110");
+  const {traceWalls} = await import("./trace.js?v=120");
   const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
   const {segs} = traceWalls({w: img.width, h: img.height, data: img.data});
   busy(false);
@@ -273,7 +300,7 @@ async function readScan(cv, what) {
   renderAll();
 }
 async function openTraced(ftPerPx) {
-  const {wallsDxf} = await import("./trace.js?v=110");
+  const {wallsDxf} = await import("./trace.js?v=120");
   S.imgFt = ftPerPx;
   const text = wallsDxf(S.trace.segs, ftPerPx);
   crewPending();
@@ -362,7 +389,7 @@ $("zones").onchange = e => { const z = e.target.dataset.z; if (z) { S.zones[z] =
 // ---------------- designing ----------------
 let running = false, again = false;
 async function design(fit) {
-  if (!S.LOAD || !S.py) return;
+  if (!S.LOAD || !S.py || S.waiting) return;
   if (running) { again = true; return; }
   if (S.crew && S.crew.active) finishCrew();
   running = true; busy(true, "Laying out the HVAC");
@@ -370,7 +397,7 @@ async function design(fit) {
   try {
     const o = {units: S.units, walls: [...S.walls], rooms: [...S.roomsL], gap: S.gap, types: S.types, zones: S.zones, basis: S.basis};
     const r = JSON.parse(call("p_design", JSON.stringify(o)));
-    S.OUT = r; S.OUT.res = r.rj ? JSON.parse(r.rj) : null;
+    S.OUT = r; S.OUT.res = r.rj ? JSON.parse(r.rj) : null; prepSty();
     S.OUT.sha = r.rj ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(r.rj)))].map(b => b.toString(16).padStart(2, "0")).join("") : "";
     if (!S.OUT.res) $("ferr").textContent = (r.rep.notes && r.rep.notes[0]) || "No rooms found. Open Walls and rooms and tick the layers that hold the walls.";
     else if (!$("ferr").textContent.startsWith("The file does not say")) $("ferr").textContent = "";
@@ -393,7 +420,7 @@ class Plan {
     const pts = new Map();
     let drag = null, moved = false, pinch = null;
     stage.addEventListener("pointerdown", e => {
-      if (!this.view || e.target.closest("button")) return;
+      if (!this.view || e.target.closest("button, .startcard, .split")) return;
       pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); stage.setPointerCapture(e.pointerId); moved = false;
       if (pts.size === 1) drag = {x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y};
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = {d: Math.hypot(a.x - b.x, a.y - b.y), s: this.view.s}; drag = null; }
@@ -447,7 +474,7 @@ class Plan {
 
 const ZC = () => [css("--acc"), "#7A5BC2", "#1F8A6A", "#C07A2C", "#B53A3A", "#4A4F8C"];
 // Layers that do not change while you watch are drawn once and kept, so a large drawing stays smooth
-const layerCache = {bg: {key: "", cv: null}, ink: {key: "", cv: null, n: 0}};
+const layerCache = {bg: {key: "", cv: null}, ink: {key: "", cv: null, n: 0}, sty: {key: "", cv: null, n: 0}};
 let crewIds = 0;
 function cached(slot, key, W, H, draw) {
   const dpr = devicePixelRatio || 1, L = layerCache[slot];
@@ -533,52 +560,42 @@ function paintDesign(c, X, Y, s, p, W, H) {
     if (S.sel === i) { c.strokeStyle = acc; c.lineWidth = 2.4; c.stroke(); }
     else if (S.hl === i) { c.strokeStyle = acc; c.lineWidth = 1.4; c.stroke(); }
   });
-  // ducts, flowing out from each AHU
-  const zc = {}, cols = ZC(); R.ahus.forEach((a, i) => zc[a.id] = cols[i % cols.length]);
-  const far = {};
-  if (!C && p < 1) for (const g of R.segments) { const a = R.ahus.find(h => h.id === g.zone); if (a) { g._d = Math.min(Math.hypot(g.x1 - a.x, g.y1 - a.y), Math.hypot(g.x2 - a.x, g.y2 - a.y)); far[g.zone] = Math.max(far[g.zone] || 1, g._d); } }
-  c.lineCap = "butt";
-  R.segments.forEach((g, j) => {
-    let x2 = g.x2, y2 = g.y2, x1 = g.x1, y1 = g.y1;
+  // the HVAC sheet: the same shapes as the AutoCAD LT plugin and the DXF. Finished pieces are kept in a layer.
+  const st = S.OUT.sty;
+  if (st && st.groups) {
+    const tagsOn = s * 0.656 >= 5.5;
     if (C) {
-      if (t < C.segT[j]) return;
-      if (C.segRev[j]) [x1, y1, x2, y2] = [x2, y2, x1, y1];
-      const f = Math.min(1, (t - C.segT[j]) / Math.max(1e-6, C.segE[j] - C.segT[j])); x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f;
-    } else if (p < 1 && g._d !== undefined) {
-      const t0 = g._d / (far[g.zone] || 1) * 0.85;
-      if (p < t0) return;
-      const a = R.ahus.find(h => h.id === g.zone);
-      if (Math.hypot(x2 - a.x, y2 - a.y) < Math.hypot(x1 - a.x, y1 - a.y)) [x1, y1, x2, y2] = [x2, y2, x1, y1];
-      const f = Math.min(1, (p - t0) / 0.15); x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f;
+      // the drafters' pens: a duct in progress grows along its centre line
+      c.strokeStyle = aci(5); c.globalAlpha = 0.5; c.lineCap = "butt";
+      R.segments.forEach((g, j) => {
+        if (t < C.segT[j] || t >= C.segE[j]) return;
+        let [x1, y1, x2, y2] = C.segRev[j] ? [g.x2, g.y2, g.x1, g.y1] : [g.x1, g.y1, g.x2, g.y2];
+        const f = (t - C.segT[j]) / Math.max(1e-6, C.segE[j] - C.segT[j]);
+        c.lineWidth = Math.max(1.2, g.size_mm[0] / 304.8 * s);
+        c.beginPath(); c.moveTo(X(x1), Y(y1)); c.lineTo(X(x1 + (x2 - x1) * f), Y(y1 + (y2 - y1) * f)); c.stroke();
+      });
+      c.globalAlpha = 1;
     }
-    c.strokeStyle = zc[g.zone] || acc; c.globalAlpha = 0.62; c.lineWidth = Math.max(1.2, g.size_mm[0] / 304.8 * s);
-    c.beginPath(); c.moveTo(X(x1), Y(y1)); c.lineTo(X(x2), Y(y2)); c.stroke();
-  });
-  c.globalAlpha = 1;
-  // diffusers and terminals
-  if (C || p > 0.7) {
-    const e = Math.max(2.4, s), bg = css("--bg");
-    c.globalAlpha = C ? 1 : Math.min(1, (p - 0.7) / 0.3); c.lineWidth = 1;
-    R.terminals.forEach((tm, j) => {
-      if (tm.kind === "plenum_inlet") return;
-      if (C && t < C.termT[j]) return;
-      const x = X(tm.x), y = Y(tm.y);
-      c.strokeStyle = acc; c.fillStyle = bg;
-      if (tm.kind === "floor_swirl") { c.beginPath(); c.arc(x, y, e * 0.8, 0, 7); c.fill(); c.stroke(); }
-      else if (tm.kind === "beam") { c.fillRect(x - 2 * s, y - s, 4 * s, 2 * s); c.strokeRect(x - 2 * s, y - s, 4 * s, 2 * s); }
-      else { c.fillRect(x - e, y - e, 2 * e, 2 * e); c.strokeRect(x - e, y - e, 2 * e, 2 * e); if (tm.kind === "diffuser") { c.beginPath(); c.moveTo(x - e, y - e); c.lineTo(x + e, y + e); c.moveTo(x + e, y - e); c.lineTo(x - e, y + e); c.stroke(); } }
-      if (C && !REDUCED && t - C.termT[j] < 0.4) { const q = (t - C.termT[j]) / 0.4; c.globalAlpha = 1 - q; c.beginPath(); c.arc(x, y, e + 10 * q, 0, 7); c.stroke(); c.globalAlpha = 1; }
-    });
-    c.globalAlpha = 1;
+    const skey = [vkey, C ? "c" + C.id : "s" + S.OUT.sha, tagsOn, dark()].join("|");
+    c.drawImage(cached("sty", skey, W, H, (g, Lc) => {
+      if (!Lc.n) { Lc.done = new Set(); Lc.n = 1; }
+      st.groups.forEach((gr, gi) => {
+        if (Lc.done.has(gi) || (C && t < groupT(gr, C))) return;
+        paintItems(g, st, gr.items, X, Y, s, tagsOn);
+        Lc.done.add(gi);
+      });
+    }), 0, 0, W, H);
+    if (C && !REDUCED) {
+      const e = Math.max(2.4, s);
+      c.strokeStyle = aci(5); c.lineWidth = 1;
+      R.terminals.forEach((tm, j) => {
+        const d = t - C.termT[j];
+        if (!(d >= 0 && d < 0.4)) return;
+        c.globalAlpha = 1 - d / 0.4; c.beginPath(); c.arc(X(tm.x), Y(tm.y), e + 10 * d / 0.4, 0, 7); c.stroke();
+      });
+      c.globalAlpha = 1;
+    }
   }
-  // AHUs
-  R.ahus.forEach((a, j) => {
-    if (C && t < C.ahuT[j]) return;
-    const Lw = a.size_mm[0] / 304.8 * s, Wd = a.size_mm[1] / 304.8 * s;
-    c.fillStyle = zc[a.id]; c.fillRect(X(a.x) - Lw / 2, Y(a.y) - Wd / 2, Lw, Wd);
-    c.fillStyle = "#fff"; c.font = "600 11px 'Instrument Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-    if (Lw > 26) c.fillText(a.id.replace("AHU-", "AHU "), X(a.x), Y(a.y));
-  });
   // room names when there is room for them
   c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = css("--ink");
   S.OUT.spaces.forEach((sp, i) => {
@@ -591,6 +608,84 @@ function paintDesign(c, X, Y, s, p, W, H) {
   });
   c.globalAlpha = 1; c.textAlign = "start"; c.textBaseline = "alphabetic";
   if (C && C.active) drawCursors(c, C, X, Y, css("--ink"), css("--surface"));
+}
+
+// ---------------- the sheet style (layers, colours and symbols of an MEP drawing) ----------------
+const ACI_L = {1: "#D12B2B", 3: "#1E9445", 4: "#0B8C8C", 5: "#1F4FD1", 6: "#B03AB0", 8: "#8A929B", 9: "#9AA1A8", 22: "#DD7400", 30: "#DD7400", 95: "#5A8C2C", 116: "#5F5FC4"};
+const ACI_D = {1: "#FF6E6E", 3: "#4FCF7C", 4: "#3CC8C8", 5: "#7EA6FF", 6: "#E07AE0", 8: "#7C858E", 9: "#6E767E", 22: "#FFA040", 30: "#FFA040", 95: "#8CC25A", 116: "#A3A3F2"};
+const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+const aci = n => (dark() ? ACI_D : ACI_L)[n] || css("--ink");
+function prepSty() {
+  const st = S.OUT && S.OUT.sty;
+  if (!st) return;
+  st.lay = new Map(st.layers);
+  const groups = new Map();
+  st.marks.forEach(([kind, idx, start], n) => {
+    const end = n + 1 < st.marks.length ? st.marks[n + 1][2] : st.items.length, key = kind + ":" + idx;
+    const g = groups.get(key) || {kind, idx, items: [], uses: []};
+    for (let i = start; i < end; i++) g.items.push(st.items[i]);
+    groups.set(key, g);
+  });
+  for (const [kind, idx, keys] of st.uses) { const g = groups.get(kind + ":" + idx); if (g) g.uses = keys; }
+  st.groups = [...groups.values()];
+  const used = new Set(st.groups.flatMap(g => g.uses));
+  st.legendUsed = st.legend.filter(([k]) => used.has(k));
+}
+// when a piece of the sheet is finished, on the crew's clock
+function groupT(g, C) {
+  if (g.kind === "seg") return C.segE[g.idx];
+  if (g.kind === "term") return C.termT[g.idx];
+  if (g.kind === "ahu") return C.ahuT[g.idx];
+  if (g.kind === "review") return C.ft[g.idx];
+  return PHASES[1][1][1] * C.T;
+}
+const patCache = new Map();
+function hatchFill(c, pat, col, px) {
+  if (px < 3.2) { c.globalAlpha = 0.2; c.fillStyle = col; c.fill(); c.globalAlpha = 1; return; }
+  const T = Math.max(4, Math.round(px * Math.SQRT2)), key = pat + col + T;
+  let p = patCache.get(key);
+  if (!p) {
+    const cv = document.createElement("canvas"); cv.width = cv.height = T;
+    const g = cv.getContext("2d"); g.strokeStyle = col; g.lineWidth = 0.8; g.beginPath();
+    for (const o of [-T, 0, T]) { g.moveTo(o, T); g.lineTo(o + T, 0); }
+    if (pat === "ANSI37") for (const o of [-T, 0, T]) { g.moveTo(o, 0); g.lineTo(o + T, T); }
+    g.stroke();
+    p = c.createPattern(cv, "repeat"); patCache.set(key, p);
+    if (patCache.size > 80) patCache.delete(patCache.keys().next().value);
+  }
+  c.fillStyle = p; c.fill();
+}
+function paintItems(c, st, items, X, Y, s, tagsOn) {
+  let last = null;
+  c.lineCap = "butt"; c.lineJoin = "miter"; c.textAlign = "left"; c.textBaseline = "alphabetic";
+  for (const it of items) {
+    const k = it[0], lay = it[1];
+    if (lay === "M-HVAC-TEXT" && !tagsOn) continue;
+    if (k === "PL") {
+      const pts = it[3];
+      c.beginPath();
+      for (let i = 0; i < pts.length; i++) { const x = X(pts[i][0]), y = Y(pts[i][1]); if (i) c.lineTo(x, y); else c.moveTo(x, y); }
+      if (it[2]) c.closePath();
+      c.strokeStyle = aci(st.lay.get(lay)); c.lineWidth = lay === "M-HVAC-FLEX" ? 1.15 : 1; c.stroke();
+      last = it[2] ? pts : null;
+    } else if (k === "LN") {
+      c.beginPath(); c.moveTo(X(it[2]), Y(it[3])); c.lineTo(X(it[4]), Y(it[5]));
+      c.strokeStyle = aci(st.lay.get(lay)); c.lineWidth = 1; c.stroke();
+    } else if (k === "HT" && last) {
+      c.beginPath(); last.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.closePath();
+      hatchFill(c, it[2], aci(it[5] === 256 ? st.lay.get(lay) : it[5]), 3.175 * it[3] * s);
+    } else if (k === "SO") {
+      const [p1, p2, p3] = [it[2], it[3], it[4]];
+      c.beginPath(); c.moveTo(X(p1[0]), Y(p1[1])); c.lineTo(X(p2[0]), Y(p2[1])); c.lineTo(X(p3[0]), Y(p3[1])); c.closePath();
+      c.fillStyle = aci(st.lay.get(lay)); c.fill();
+    } else if (k === "TX" || k === "MT") {
+      const h = it[4] * s;
+      if (h < 5.5) continue;
+      c.fillStyle = aci(st.lay.get(lay)); c.font = `${h.toFixed(1)}px Arial, "Helvetica Neue", sans-serif`;
+      if (k === "TX") c.fillText(String(it[6]).replace("%%U", ""), X(it[2]), Y(it[3]));
+      else { const lines = String(it[8]).split("\\P"); lines.forEach((ln, i) => c.fillText(ln, X(it[2]), Y(it[3]) - (lines.length - 1 - i) * h * 1.45)); }
+    }
+  }
 }
 
 function designExtents() {
@@ -642,11 +737,48 @@ function selectRoom(i, centre) {
   renderInspector();
   document.querySelectorAll("#rooms tr.sel").forEach(r => r.classList.remove("sel"));
   const row = i === null ? null : document.querySelector(`#rooms tr[data-i="${i}"]`);
-  if (row) { row.classList.add("sel"); if ($("sched").dataset.open === "true") row.scrollIntoView({block: "nearest"}); }
+  if (row) { row.classList.add("sel"); row.scrollIntoView({block: "nearest"}); }
   if (centre && i !== null) { const b = S.OUT.spaces[i].boundary_mm; plan.centre((b[0][0] + b[2][0]) / 2 / 304.8, (b[0][1] + b[2][1]) / 2 / 304.8); }
   else plan.draw();
 }
 $("zin").onclick = () => plan.zoom(1.4); $("zout").onclick = () => plan.zoom(1 / 1.4); $("zfit").onclick = () => { plan.fit(); plan.draw(); };
+
+// ---------------- panels: drag the edges to resize, at any time ----------------
+(function panels() {
+  const ws = $("v-design"), KEY = "plenum.panels", lim = {l: [220, 560], r: [300, 860]};
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  const side = k => ws.querySelector(k === "l" ? ".side.left" : ".side.right");
+  const apply = (k, px) => {
+    const other = k === "l" ? side("r").offsetWidth : side("l").offsetWidth;
+    px = Math.round(Math.max(lim[k][0], Math.min(lim[k][1], innerWidth - other - 420, px)));
+    ws.style.setProperty(k === "l" ? "--lw" : "--rw", px + "px"); saved[k] = px;
+    $("split" + k).setAttribute("aria-valuenow", px);
+  };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+  for (const k of ["l", "r"]) {
+    if (saved[k]) ws.style.setProperty(k === "l" ? "--lw" : "--rw", saved[k] + "px");
+    const h = $("split" + k);
+    h.setAttribute("aria-valuemin", lim[k][0]); h.setAttribute("aria-valuemax", lim[k][1]);
+    h.title = "Drag to resize. Double-click to reset.";
+    h.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation();
+      h.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = side(k).offsetWidth;
+      h.classList.add("drag"); document.body.classList.add("resizing");
+      const mv = ev => apply(k, k === "l" ? w0 + ev.clientX - x0 : w0 - (ev.clientX - x0));
+      const up = () => { h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up); h.classList.remove("drag"); document.body.classList.remove("resizing"); save(); };
+      h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+    });
+    h.addEventListener("dblclick", () => { ws.style.removeProperty(k === "l" ? "--lw" : "--rw"); delete saved[k]; save(); });
+    h.addEventListener("keydown", e => {
+      const d = e.key === "ArrowLeft" ? -24 : e.key === "ArrowRight" ? 24 : 0;
+      if (!d) return;
+      e.preventDefault(); apply(k, side(k).offsetWidth + (k === "l" ? d : -d)); save();
+    });
+  }
+})();
+syncAuto();
 
 // ---------------- the crew: agents that show the work ----------------
 const CA = () => (S.crew && S.crew.active ? S.crew : null);
@@ -680,11 +812,18 @@ function startCrew() {
   C.active = true; C.playing = true;
   S.crew = C;
   if (S.reportKind !== "ai") { S.reportParts = ruleReport(); S.report = ""; S.reportKind = "rules"; S.reportBy = ""; }
-  const opening = innerWidth >= 1024 && $("sched").dataset.open !== "true", wasShown = !$("runbar").classList.contains("hide");
-  if (opening) toggleSched(true);
+  // the Legend agent's rows: each symbol at the first time a drafter finishes something that uses it
+  const st = S.OUT.sty;
+  if (st && st.groups) {
+    const first = new Map();
+    for (const g of st.groups) { const gt = groupT(g, C); for (const k of g.uses) if (!(first.get(k) <= gt)) first.set(k, gt); }
+    C.legFirst = first;
+    C.legend = st.legendUsed.map(([key, label]) => ({key, label, t: first.get(key)})).sort((a, b) => a.t - b.t);
+    C.legendT = C.legend.map(l => l.t);
+  }
+  const wasShown = !$("runbar").classList.contains("hide");
   $("runbar").classList.remove("hide");
   if (!wasShown) plan.fit();
-  if (opening) setTimeout(() => { plan.fit(); plan.draw(); }, 260);
   renderRunbar();
   crewLast = performance.now(); crewUiT = 0;
   crewRaf = requestAnimationFrame(crewFrame);
@@ -784,22 +923,34 @@ function ruleReport() {
 }
 const rulesBy = () => `Written by the Report agent from Plenum's rules, without AI, on ${new Date().toLocaleDateString("en-IN", {day: "numeric", month: "long", year: "numeric"})}. Every number comes from the Plenum engine, version ${VERSION}. For a report in full sentences, use Write with AI.`;
 
-// Legend: every symbol on the plan. While the crew works, the Legend agent adds each one when it is first drawn.
-const SYM = {
-  diffuser: `<svg viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" fill="none" stroke="var(--acc)" stroke-width="1.3"/><path d="M1 1l10 10M11 1L1 11" stroke="var(--acc)" stroke-width="1.1"/></svg>`,
-  floor_swirl: `<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`,
-  beam: `<svg viewBox="0 0 12 12"><rect x="0.8" y="3.5" width="10.4" height="5" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`,
-  other: `<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="var(--acc)" stroke-width="1.3"/></svg>`
-};
-const KIND_LABEL = {diffuser: "Supply diffuser", floor_swirl: "Floor swirl diffuser", beam: "Chilled beam", column_unit: "Column unit"};
-function legendHtml(R) {
-  const cols = ZC(), C = CA(), when = new Map(C ? C.legend.map(l => [l.key, l.t]) : []);
-  const items = [];
-  R.ahus.forEach((a, i) => items.push([`ahu:${a.id}`, `<i style="background:${cols[i % cols.length]}"></i>${esc(a.id.replace("AHU-", "AHU "))} and its ducts`]));
-  [...new Set(R.terminals.map(t => t.kind).filter(k => k !== "plenum_inlet"))].forEach(k => items.push([`term:${k}`, `${SYM[k] || SYM.other}${esc(KIND_LABEL[k] || k.replace(/_/g, " "))}`]));
-  if (R.rooms.some(r => r.flags.length)) items.push(["check", `<i style="background:none;border-top:2px dashed var(--warn);height:0"></i>Room to check`]);
-  return items.filter(([k]) => !C || (when.has(k) && C.t >= when.get(k)))
-    .map(([k, h]) => `<span${C && C.t - when.get(k) < 0.8 ? ' class="new"' : ""}>${h}</span>`).join("");
+// HVAC legends: a numbered table of every symbol on the sheet. While the crew works, the Legend agent adds each row
+// the first time its symbol is drawn.
+function legSym(k) {
+  const col = n => aci(n), r = (x, y, w, h, n) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${col(n)}" stroke-width="1.2"/>`;
+  const hatch = (n, cross) => { let d = ""; for (let x = -12; x < 44; x += 4) d += `M${x} 17L${x + 12} 5`; if (cross) for (let x = -12; x < 44; x += 4) d += `M${x} 5L${x + 12} 17`; return `<clipPath id="lc${k}"><rect x="4" y="5" width="36" height="12"/></clipPath><path d="${d}" stroke="${col(n)}" stroke-width=".7" clip-path="url(#lc${k})"/>`; };
+  const S2 = {
+    diffuser: r(13, 2, 18, 18, 5) + r(17.5, 6.5, 9, 9, 5) + `<path d="M13 2l4.5 4.5M31 2l-4.5 4.5M13 20l4.5-4.5M31 20l-4.5-4.5" stroke="${col(5)}" stroke-width="1.1"/>`,
+    floor_swirl: `<circle cx="22" cy="11" r="7" fill="none" stroke="${col(6)}" stroke-width="1.2"/>`,
+    beam: r(8, 6, 28, 10, 6), column_unit: r(15, 4, 14, 14, 6), linear: r(4, 9, 36, 4, 6),
+    vcd: r(4, 9, 36, 4, 3), bfly: r(19, 2, 6, 18, 3) + `<path d="M22 2v18" stroke="${col(3)}" stroke-width="1.1"/>`,
+    fire: r(4, 6, 36, 10, 1) + `<path d="M4 16L40 6" stroke="${col(1)}" stroke-width="1.1"/>`,
+    sa_duct: r(4, 5, 36, 12, 5), thermal: hatch(9) + r(4, 5, 36, 12, 5), acoustic: hatch(3, true) + r(4, 5, 36, 12, 5),
+    vav: r(9, 4, 26, 14, 1) + `<text x="22" y="14.5" font-size="7.5" text-anchor="middle" fill="${col(1)}" font-family="Arial">VAV</text>`,
+    flex: `<path d="M4 11l3-4 3 8 3-8 3 8 3-8 3 8 3-8 3 8 3-8 3 8 3-8 3 4" fill="none" stroke="${col(116)}" stroke-width="1.1"/>`,
+    ahu: r(10, 3, 24, 16, 4) + `<path d="M10 3l24 16M34 3L10 19" stroke="${col(4)}" stroke-width="1"/>`,
+    loop: `<path d="M5 5h34v4H5v4h34v4H5" fill="none" stroke="${col(30)}" stroke-width="1.1"/>`,
+    check: r(9, 4, 26, 14, 1)
+  };
+  return `<svg viewBox="0 0 44 22" aria-hidden="true">${S2[k] || r(13, 2, 18, 18, 5)}</svg>`;
+}
+function renderLegend() {
+  const st = S.OUT?.sty, C = CA();
+  if (!st || !st.legendUsed || !st.legendUsed.length || !S.OUT.res) { $("legsec").classList.add("hide"); return; }
+  $("legsec").classList.remove("hide");
+  const on = st.legendUsed.filter(([k]) => !C || (C.legFirst && C.t >= C.legFirst.get(k)));
+  $("legrows").innerHTML = on.map(([k, lab], n) => `<tr${C && C.t - C.legFirst.get(k) < 0.9 ? ' class="new"' : ""}><td>${n + 1}.</td><td>${esc(lab)}</td><td>${legSym(k)}</td></tr>`).join("") ||
+    `<tr><td colspan="3" class="hint">The legend agent adds each symbol the first time a drafter draws it.</td></tr>`;
+  $("legcount").textContent = C ? `${on.length} of ${st.legendUsed.length}` : `${st.legendUsed.length} symbols`;
 }
 
 // ---------------- numbers, rooms, legend ----------------
@@ -808,24 +959,21 @@ function renderAll() {
   const has = !!S.LOAD || !!S.backdrop, C = CA(), t = C ? C.t : 0;
   $("empty").classList.toggle("hide", has); $("zoombar").classList.toggle("hide", !has);
   if (R) {
-    const lg = legendHtml(R);
-    $("legend").innerHTML = lg;
-    $("legend").classList.toggle("hide", !lg);
     const rows = S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => roomOn(x.i) && (S.filter === "all" || (x.r.flags.length && flagOn(x.i))));
     $("rooms").innerHTML = rows.map(({sp, r, i}) => {
-      const n = numsOn(i), cls = [S.sel === i ? "sel" : "", C && t - C.rt[i] < 0.7 ? "new" : "", C && n && t - C.nt[i] < 0.7 ? "upd" : ""].filter(Boolean).join(" ");
-      return `<tr data-i="${i}"${cls ? ` class="${cls}"` : ""}><td class="num">${esc(sp.number)}</td><td>${esc(sp.name)}</td><td><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}"${C ? " disabled" : ""}>${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${n && r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${n && (r.air_cfm || r.cfm) ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${n && r.terminals ? r.terminals : "–"}</td><td>${n ? esc((r.zone || "–").replace("AHU-", "AHU ")) : "–"}</td><td class="flag">${flagOn(i) ? esc(r.flags.map(plainFlag).join(". ")) : ""}</td></tr>`;
+      const n = numsOn(i), fl = r.flags.length && flagOn(i), cls = [S.sel === i ? "sel" : "", C && t - C.rt[i] < 0.7 ? "new" : "", C && n && t - C.nt[i] < 0.7 ? "upd" : ""].filter(Boolean).join(" ");
+      return `<tr data-i="${i}"${cls ? ` class="${cls}"` : ""}><td><span class="rn">${fl ? '<i class="fl" title="To check"></i>' : ""}<span class="no">${esc(sp.number)}</span>${esc(sp.name)}</span><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}"${C ? " disabled" : ""}>${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select>${fl ? `<span class="chk">${esc(r.flags.map(plainFlag).join(". "))}</span>` : ""}</td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${n && r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${n && (r.air_cfm || r.cfm) ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${n && r.terminals ? r.terminals : "–"}</td><td>${n ? esc((r.zone || "–").replace("AHU-", "")) : "–"}</td></tr>`;
     }).join("") ||
-      `<tr><td colspan="9" class="hint">${C ? "The room list agent adds rooms as the reader finds them." : "No rooms need checking."}</td></tr>`;
+      `<tr><td colspan="6" class="hint">${C ? "The room list agent adds rooms as the reader finds them." : "No rooms need checking."}</td></tr>`;
     $("schedcount").textContent = C ? `${rows.length} of ${S.OUT.spaces.length} rooms` : `${S.OUT.spaces.length} rooms`;
     const nChk = C ? R.rooms.filter((r, i) => r.flags.length && flagOn(i)).length : Sm.rooms_to_review;
     $("fcheck").textContent = nChk ? `To check (${nChk})` : "To check";
   } else {
-    $("legend").classList.add("hide");
-    $("rooms").innerHTML = `<tr><td colspan="9" class="hint">${has ? "No rooms yet. Open Walls and rooms on the left and tick the layers that hold the walls." : "Open a floor plan to see its rooms."}</td></tr>`;
+    $("rooms").innerHTML = `<tr><td colspan="6" class="hint">${has ? "No rooms yet. Open Walls and rooms on the left and tick the layers that hold the walls." : "Open a floor plan to see its rooms."}</td></tr>`;
     $("schedcount").textContent = "";
   }
   $("save").disabled = !R || !!C;
+  renderLegend();
   renderInspector();
   renderAsk();
   plan.draw();
@@ -851,8 +999,7 @@ function renderInspector() {
     `<p class="hint" style="grid-column:1/-1">${S.LOAD ? "Working out the layout." : "The cooling, air and equipment for the floor appear here."}</p>`;
   $("ahusec").classList.toggle("hide", !R);
   if (R) {
-    const cols = ZC();
-    $("ahulist").innerHTML = R.ahus.map((a, i) => !ahuOn(i) ? "" : `<li><span class="sw" style="background:${cols[i % cols.length]}"></span><span class="t"><b>${esc(a.id.replace("AHU-", "AHU "))}</b><span>${a.rooms} rooms${a.model ? ", " + esc(a.model) : ""}</span></span><span class="m">${fmt(a.cfm)} CFM<br>${fmt1(a.tr)} TR</span></li>`).join("");
+    $("ahulist").innerHTML = R.ahus.map((a, i) => !ahuOn(i) ? "" : `<li><span class="sw" style="background:${aci(4)}"></span><span class="t"><b>${esc(a.id.replace("AHU-", "AHU "))}</b><span>${a.rooms} rooms${a.model ? ", " + esc(a.model) : ""}</span></span><span class="m">${fmt(a.cfm)} CFM<br>${fmt1(a.tr)} TR</span></li>`).join("");
   }
   // selected room
   if (R && S.sel !== null && S.sel !== undefined && S.OUT.spaces[S.sel]) {
@@ -876,13 +1023,8 @@ $("rooms").onchange = e => { const n = e.target.dataset.n; if (n) { S.types[n] =
 $("rooms").onclick = e => { if (e.target.closest("select")) return; const tr = e.target.closest("tr[data-i]"); if (tr) selectRoom(+tr.dataset.i, true); };
 $("rooms").onmouseover = e => { const tr = e.target.closest("tr[data-i]"); if (tr && S.hl !== +tr.dataset.i) { S.hl = +tr.dataset.i; plan.draw(); } };
 $("rooms").onmouseleave = () => { S.hl = null; plan.draw(); };
-document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); if ($("sched").dataset.open !== "true") toggleSched(true); renderAll(); });
-function toggleSched(open) {
-  const d = $("sched"); open = open ?? d.dataset.open !== "true";
-  d.dataset.open = open; $("schedbar").setAttribute("aria-expanded", open);
-  setTimeout(() => plan.draw(), 240);
-}
-$("schedbar").onclick = () => toggleSched();
+document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderAll(); });
+
 
 // ---------------- saving ----------------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
