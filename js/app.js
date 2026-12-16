@@ -3,7 +3,7 @@ import {PY, DATA, GLUE} from "./engine.js";
 import {vault} from "./vault.js";
 import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js";
 import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js";
-import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js";
+import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=110";
 
 const CFG = window.PLENUM_CONFIG || {};
 const VERSION = "1.1.0";
@@ -187,7 +187,7 @@ async function openDxf(f) {
 
 async function openPdfFile(f) {
   busy(true, "Opening the PDF");
-  const {openPdf} = await import("./pdfread.js");
+  const {openPdf} = await import("./pdfread.js?v=110");
   const buf = await f.arrayBuffer();
   const {doc, pages} = await openPdf(buf);
   S.pdf = {doc, pages, n: 1};
@@ -200,7 +200,7 @@ async function openPdfFile(f) {
 $("page").onchange = e => readPdfPage(+e.target.value);
 
 async function readPdfPage(n) {
-  const {readPage, pagePreview} = await import("./pdfread.js");
+  const {readPage, pagePreview} = await import("./pdfread.js?v=110");
   stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.scan = null; S.sel = null;
   busy(true, "Drawing the preview");
   const pv = await pagePreview(S.pdf.doc, n);
@@ -260,7 +260,7 @@ async function readScan(cv, what) {
   if (scanMode() === "ai") return readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
   busy(true, "Tracing the walls");
   await tick();
-  const {traceWalls} = await import("./trace.js");
+  const {traceWalls} = await import("./trace.js?v=110");
   const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
   const {segs} = traceWalls({w: img.width, h: img.height, data: img.data});
   busy(false);
@@ -273,7 +273,7 @@ async function readScan(cv, what) {
   renderAll();
 }
 async function openTraced(ftPerPx) {
-  const {wallsDxf} = await import("./trace.js");
+  const {wallsDxf} = await import("./trace.js?v=110");
   S.imgFt = ftPerPx;
   const text = wallsDxf(S.trace.segs, ftPerPx);
   crewPending();
