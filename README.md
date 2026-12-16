@@ -2,7 +2,7 @@
 
 Open a floor plan and get the HVAC layout: cooling loads, AHUs, ducts with sizes, and diffusers. Check a consultant's HVAC drawing room by room. Write the design note for your team or your client.
 
-**Plenum runs in your browser.** The layout engine is Python that runs on your device, so your drawing stays with you. AI is used only when you ask for an AI feature.
+**Plenum is a desktop tool**: it is laid out for laptop and desktop screens, with the plan in the middle, controls on the left and the numbers on the right. **It runs in your browser.** The layout engine is Python that runs on your device, so your drawing stays with you. AI is used only when you ask for an AI feature.
 
 ## What it does
 

@@ -10,7 +10,14 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const fmt = n => Math.round(n).toLocaleString("en-IN");
 const fmt1 = n => (Math.round(n * 10) / 10).toLocaleString("en-IN", {minimumFractionDigits: 1, maximumFractionDigits: 1});
-const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// Theme colours resolved to plain rgb() so the canvas can use them in every browser
+const probe = document.createElement("i"); probe.style.display = "none"; document.documentElement.append(probe);
+const cssCache = new Map();
+const css = v => {
+  const key = v + "|" + (document.documentElement.dataset.theme || "") + "|" + matchMedia("(prefers-color-scheme: dark)").matches;
+  if (!cssCache.has(key)) { probe.style.color = `var(${v})`; cssCache.set(key, getComputedStyle(probe).color); }
+  return cssCache.get(key);
+};
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SYS_NAME = {overhead: "Overhead ducts", open_ceiling: "Open ceiling", underfloor: "Underfloor air", radiant: "Slab radiant", chilled_beam: "Chilled beams", column: "Column units"};
 const ZONE_NAME = {open_office: "Open office", meeting: "Meeting rooms", perimeter_rooms: "Cabins", support: "Pantry and reception"};
@@ -36,7 +43,7 @@ const plainFlag = f => { for (const [re, t] of FLAG) { const m = f.match(re); if
 const S = {
   py: null, engine: "loading", LOAD: null, OUT: null, fileName: "", source: "",
   walls: new Set(), roomsL: new Set(), types: {}, zones: {...DATA.basis.systems.zone_systems}, basis: {}, gap: 1200, units: "auto",
-  filter: "all", ai: {mode: CFG.serverUrl ? "builtin" : "own", code: "", byok: null}, locked: false,
+  filter: "all", sel: null, ai: {mode: CFG.serverUrl ? "builtin" : "own", code: "", byok: null}, locked: false,
   pdf: null, aiImage: null, aiRooms: null, review: null, reviewFile: "", report: "", reportBy: "", aud: "team", hl: null
 };
 
@@ -54,10 +61,10 @@ function download(name, data, type = "application/octet-stream") {
 function go(view) {
   document.documentElement.dataset.view = view;
   document.querySelectorAll("nav [data-go]").forEach(b => b.dataset.go === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  if (view === "design") plan.draw();
-  if (view === "review") rplan.draw();
+  if (view === "design") requestAnimationFrame(() => plan.draw());
+  if (view === "review") requestAnimationFrame(() => rplan.draw());
   if (view === "report") renderReport();
-  window.scrollTo({top: 0, behavior: REDUCED ? "auto" : "smooth"});
+  window.scrollTo({top: 0});
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); });
 $("home").onclick = () => go("design");
@@ -80,9 +87,10 @@ async function startEngine() {
     py.globals.set("DATA_JSON", JSON.stringify(DATA));
     py.runPython(GLUE);
     S.py = py; S.engine = "ready";
+    $("engine").dataset.state = "ready"; $("enginet").textContent = "Engine ready";
     if (pending) { const f = pending; pending = null; openFile(f); }
   } catch (err) {
-    S.engine = "failed";
+    S.engine = "failed"; $("engine").dataset.state = "failed"; $("enginet").textContent = "Engine did not start";
     $("ferr").textContent = "The layout engine could not start in this browser (" + err.message + "). Reload the page, or try a current version of Chrome, Edge, Safari or Firefox.";
   }
 }
@@ -103,6 +111,7 @@ for (const el of [drop, $("stage")]) {
 
 function resetLoad() {
   S.LOAD = null; S.OUT = null; S.types = {}; S.basis = {}; S.pdf = null; S.aiImage = null; S.aiRooms = null;
+  S.sel = null; S.hl = null;
   $("ferr").textContent = ""; $("scalef").classList.add("hide"); $("pagef").classList.add("hide"); $("pdfacts").innerHTML = "";
   renderAll();
 }
@@ -113,7 +122,8 @@ async function openFile(f) {
   if (S.engine === "failed") return;
   resetLoad();
   S.fileName = f.name.replace(/\.[^.]+$/, "");
-  $("fileinfo").classList.remove("hide"); drop.classList.add("hide"); $("fname").textContent = f.name; $("fmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
+  $("fileinfo").classList.remove("hide"); $("nofile").classList.add("hide"); $("fname").textContent = f.name;
+  $("crumb").innerHTML = `<b>${esc(f.name)}</b>`; $("fmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
   try {
     if (ext === "dxf") { $("fic").textContent = "DXF"; await openDxf(f); }
     else if (ext === "pdf") { $("fic").textContent = "PDF"; await openPdfFile(f); }
@@ -174,7 +184,7 @@ async function readPdfPage(n) {
   $("fmeta").textContent = `Page ${n}: ${fmt(r.counts.paths)} lines, ${p.sorted["A-DOOR"] || 0} doors, ${p.sorted["S-COLS"] || 0} columns. ` +
     (p.scale_from_tags ? `Scale about 1:${p.paper_scale}, set from the room area tags.` : "No area tags found, so the scale is a guess: set the floor width.");
   if (!p.scale_from_tags) { $("scalef").classList.remove("hide"); }
-  $("pdfacts").innerHTML = `<button class="btn sm" id="pdfdxf">Download as DXF</button>`;
+  $("pdfacts").innerHTML = `<button class="btn" id="pdfdxf">Download as DXF</button>`;
   $("pdfdxf").onclick = () => download(`${S.fileName}_from_PDF.dxf`, call("p_pdf_dxf", false), "application/dxf");
   await design(true);
 }
@@ -314,11 +324,12 @@ class Plan {
   fit() {
     const W = this.stage.clientWidth, H = this.stage.clientHeight, ex = this.extents();
     if (!ex) return;
-    const [x0, y0, x1, y1] = ex, pad = W < 600 ? 18 : 36;
-    const s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad - 40) / Math.max(1, y1 - y0));
-    this.view = {s, x: (x0 + x1) / 2 - W / 2 / s, y: (y0 + y1) / 2 + (H - 40) / 2 / s};
+    const [x0, y0, x1, y1] = ex, pad = W < 600 ? 18 : 48;
+    const s = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0));
+    this.view = {s, x: (x0 + x1) / 2 - W / 2 / s, y: (y0 + y1) / 2 + H / 2 / s};
   }
   zoomTo(s, cx, cy) { if (!this.view) return; const fx = this.view.x + cx / this.view.s, fy = this.view.y - cy / this.view.s; this.view.s = Math.max(0.2, Math.min(400, s)); this.view.x = fx - cx / this.view.s; this.view.y = fy + cy / this.view.s; this.draw(); }
+  centre(x, y) { if (!this.view) return; const W = this.stage.clientWidth, H = this.stage.clientHeight; this.view.x = x - W / 2 / this.view.s; this.view.y = y + H / 2 / this.view.s; this.draw(); }
   zoom(f) { this.zoomTo(this.view.s * f, this.stage.clientWidth / 2, this.stage.clientHeight / 2); }
   flow() { this.anim = REDUCED ? null : performance.now(); }
   draw() {
@@ -356,9 +367,10 @@ function paintDesign(c, X, Y, s, p) {
   S.OUT.spaces.forEach((sp, i) => {
     const r = R.rooms[i], b = (sp.outline_mm || sp.boundary_mm);
     c.beginPath(); b.forEach(([x, y], j) => j ? c.lineTo(X(x / 304.8), Y(y / 304.8)) : c.moveTo(X(x / 304.8), Y(y / 304.8))); c.closePath();
-    c.fillStyle = TYPE_COL[r.type] || mut; c.globalAlpha = S.hl === i ? 0.32 : 0.11; c.fill(); c.globalAlpha = 1;
+    c.fillStyle = TYPE_COL[r.type] || mut; c.globalAlpha = S.sel === i ? 0.3 : S.hl === i ? 0.22 : 0.1; c.fill(); c.globalAlpha = 1;
     if (r.flags.length) { c.setLineDash([5, 4]); c.strokeStyle = warn; c.lineWidth = 1.3; c.stroke(); c.setLineDash([]); }
-    if (S.hl === i) { c.strokeStyle = acc; c.lineWidth = 2; c.stroke(); }
+    if (S.sel === i) { c.strokeStyle = acc; c.lineWidth = 2.4; c.stroke(); }
+    else if (S.hl === i) { c.strokeStyle = acc; c.lineWidth = 1.4; c.stroke(); }
   });
   // ducts, flowing out from each AHU
   const zc = {}, cols = ZC(); R.ahus.forEach((a, i) => zc[a.id] = cols[i % cols.length]);
@@ -450,10 +462,19 @@ function roomTip(i) {
 const plan = new Plan($("stage"), $("cv"), paintDesign, designExtents, (pt, tap) => {
   if (!pt || !S.OUT?.res) { S.hl = null; showTip($("tip"), $("stage")); plan.draw(); return; }
   const i = roomAt(S.OUT.spaces, pt[0], pt[1]);
+  if (tap) { selectRoom(i); showTip($("tip"), $("stage")); return; }
   if (i !== S.hl) { S.hl = i; plan.draw(); }
   showTip($("tip"), $("stage"), i === null ? "" : roomTip(i), pt[2], pt[3]);
-  if (tap && i !== null) { const row = document.querySelector(`#rooms tr[data-i="${i}"]`); if (row) { document.querySelectorAll("#rooms tr.hl").forEach(r => r.classList.remove("hl")); row.classList.add("hl"); } }
 });
+function selectRoom(i, centre) {
+  S.sel = i;
+  renderInspector();
+  document.querySelectorAll("#rooms tr.sel").forEach(r => r.classList.remove("sel"));
+  const row = i === null ? null : document.querySelector(`#rooms tr[data-i="${i}"]`);
+  if (row) { row.classList.add("sel"); if ($("sched").dataset.open === "true") row.scrollIntoView({block: "nearest"}); }
+  if (centre && i !== null) { const b = S.OUT.spaces[i].boundary_mm; plan.centre((b[0][0] + b[2][0]) / 2 / 304.8, (b[0][1] + b[2][1]) / 2 / 304.8); }
+  else plan.draw();
+}
 $("zin").onclick = () => plan.zoom(1.4); $("zout").onclick = () => plan.zoom(1 / 1.4); $("zfit").onclick = () => { plan.fit(); plan.draw(); };
 
 // ---------------- numbers, rooms, legend ----------------
@@ -461,30 +482,69 @@ function renderAll() {
   const R = S.OUT && S.OUT.res, Sm = R ? R.summary : null;
   const has = !!S.LOAD;
   $("empty").classList.toggle("hide", has); $("zoombar").classList.toggle("hide", !has);
-  const nd = Sm ? Object.entries(Sm.terminals).filter(([k]) => k !== "plenum_inlet").reduce((a, [, v]) => a + v, 0) : 0;
-  const figs = [[R ? S.OUT.spaces.length : "–", "Rooms"], [Sm ? fmt1(Sm.cooling_tr) : "–", "Cooling, TR"], [Sm ? fmt(Sm.ahu_air_cfm) : "–", "Supply air, CFM"],
-    [Sm ? Sm.ahus : "–", "AHUs"], [Sm ? fmt(nd) : "–", "Diffusers"], [Sm ? Sm.rooms_to_review : "–", "Rooms to check", Sm && Sm.rooms_to_review ? "check" : ""]];
-  $("figs").innerHTML = figs.map(([v, l, cl]) => `<div class="${cl || ""}"><b class="num">${v}</b><span>${l}</span></div>`).join("");
-  $("fcheck").textContent = Sm && Sm.rooms_to_review ? `To check (${Sm.rooms_to_review})` : "To check";
   if (R) {
-    const cols = ZC(), ahus = R.ahus.map((a, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(a.id.replace("AHU-", "AHU "))}</span>`).join("");
-    $("legend").innerHTML = ahus + `<span><i style="background:transparent;border-top:2px dashed var(--warn);height:0"></i>Room to check</span>`;
+    const cols = ZC();
+    $("legend").innerHTML = R.ahus.map((a, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(a.id.replace("AHU-", "AHU "))}</span>`).join("") +
+      `<span><i style="background:none;border-top:2px dashed var(--warn);height:0"></i>Room to check</span>`;
     $("legend").classList.remove("hide");
     const rows = S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => S.filter === "all" || x.r.flags.length);
-    $("rooms").innerHTML = rows.map(({sp, r, i}) => `<tr data-i="${i}"><td class="num">${esc(sp.number)}</td><td>${esc(sp.name)}</td><td><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}">${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${r.air_cfm || r.cfm ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${r.terminals || "–"}</td><td class="flag">${esc(r.flags.map(plainFlag).join(". "))}</td></tr>`).join("") ||
-      `<tr><td colspan="8" class="small">No rooms need checking.</td></tr>`;
+    $("rooms").innerHTML = rows.map(({sp, r, i}) => `<tr data-i="${i}"${S.sel === i ? ' class="sel"' : ""}><td class="num">${esc(sp.number)}</td><td>${esc(sp.name)}</td><td><select data-n="${esc(sp.number)}" aria-label="Type of ${esc(sp.name)}">${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></td><td class="r">${fmt(sp.area_sqft)}</td><td class="r">${r.tr ? fmt1(r.tr) : "–"}</td><td class="r">${r.air_cfm || r.cfm ? fmt(r.air_cfm || r.cfm) : "–"}</td><td class="r">${r.terminals || "–"}</td><td>${esc((r.zone || "–").replace("AHU-", "AHU "))}</td><td class="flag">${esc(r.flags.map(plainFlag).join(". "))}</td></tr>`).join("") ||
+      `<tr><td colspan="9" class="hint">No rooms need checking.</td></tr>`;
+    $("schedcount").textContent = `${S.OUT.spaces.length} rooms`;
+    $("fcheck").textContent = Sm.rooms_to_review ? `To check (${Sm.rooms_to_review})` : "To check";
   } else {
     $("legend").classList.add("hide");
-    $("rooms").innerHTML = `<tr><td colspan="8" class="small">${has ? "No rooms yet. Open Walls and rooms and tick the layers that hold the walls." : "Open a floor plan to see its rooms."}</td></tr>`;
+    $("rooms").innerHTML = `<tr><td colspan="9" class="hint">${has ? "No rooms yet. Open Walls and rooms on the left and tick the layers that hold the walls." : "Open a floor plan to see its rooms."}</td></tr>`;
+    $("schedcount").textContent = "";
   }
   $("save").disabled = !R;
+  renderInspector();
   renderAsk();
   plan.draw();
 }
+
+function renderInspector() {
+  const R = S.OUT && S.OUT.res, Sm = R ? R.summary : null;
+  const nd = Sm ? Object.entries(Sm.terminals).filter(([k]) => k !== "plenum_inlet").reduce((a, [, v]) => a + v, 0) : 0;
+  const kp = (v, l, cls) => `<div class="${cls || ""}"><dt>${l}</dt><dd>${v}</dd></div>`;
+  $("summary").innerHTML = Sm ?
+    kp(`${fmt1(Sm.cooling_tr)}<small>TR</small>`, "Cooling", "lead") + kp(fmt(Sm.ahu_air_cfm), "Supply air, CFM") + kp(fmt(Sm.area_sqft), "Area, sq ft") +
+    kp(Sm.ahus, "AHUs") + kp(fmt(nd), "Diffusers") + kp(S.OUT.spaces.length, "Rooms") + kp(Sm.rooms_to_review, "Rooms to check", Sm.rooms_to_review ? "warn" : "") :
+    `<p class="hint" style="grid-column:1/-1">${S.LOAD ? "Working out the layout." : "The cooling, air and equipment for the floor appear here."}</p>`;
+  $("ahusec").classList.toggle("hide", !R);
+  if (R) {
+    const cols = ZC();
+    $("ahulist").innerHTML = R.ahus.map((a, i) => `<li><span class="sw" style="background:${cols[i % cols.length]}"></span><span class="t"><b>${esc(a.id.replace("AHU-", "AHU "))}</b><span>${a.rooms} rooms${a.model ? ", " + esc(a.model) : ""}</span></span><span class="m">${fmt(a.cfm)} CFM<br>${fmt1(a.tr)} TR</span></li>`).join("");
+  }
+  // selected room
+  if (R && S.sel !== null && S.sel !== undefined && S.OUT.spaces[S.sel]) {
+    const sp = S.OUT.spaces[S.sel], r = R.rooms[S.sel];
+    $("selroom").innerHTML = `<div class="room"><span class="no">${esc(sp.number)}</span><h3>${esc(sp.name)}</h3>
+      <label class="fld" style="margin-top:8px">Type<select id="seltype">${TYPES.map(t => `<option value="${t}"${t === r.type ? " selected" : ""}>${TYPE_NAME[t]}</option>`).join("")}</select></label>
+      <dl><dt>Area</dt><dd>${fmt(sp.area_sqft)} sq ft</dd>${sp.label_area_sqft ? `<dt>Area on the drawing</dt><dd>${fmt(sp.label_area_sqft)} sq ft</dd>` : ""}
+      <dt>Cooling</dt><dd>${r.tr ? fmt1(r.tr) + " TR" : "Not cooled"}</dd><dt>Supply air</dt><dd>${r.air_cfm || r.cfm ? fmt(r.air_cfm || r.cfm) + " CFM" : "–"}</dd>
+      <dt>Diffusers</dt><dd>${r.terminals || "–"}</dd><dt>Served by</dt><dd>${esc((r.zone || "–").replace("AHU-", "AHU "))}</dd></dl>
+      ${r.flags.length ? `<div class="flags">${r.flags.map(f => esc(plainFlag(f))).join("<br>")}</div>` : ""}</div>`;
+    $("seltype").onchange = e => { S.types[sp.number] = e.target.value; design(); };
+  } else $("selroom").innerHTML = `<p class="hint">${R ? "Click a room on the plan or in the schedule to see its numbers here." : "Room details appear here."}</p>`;
+  // rooms to check
+  const chk = R ? S.OUT.spaces.map((sp, i) => ({sp, r: R.rooms[i], i})).filter(x => x.r.flags.length) : [];
+  $("checksec").classList.toggle("hide", !chk.length);
+  $("checkcount").textContent = chk.length ? String(chk.length) : "";
+  $("checklist").innerHTML = chk.map(({sp, r, i}) => `<li data-i="${i}"${S.sel === i ? ' class="sel"' : ""}><span class="t"><b>${esc(sp.name)}</b><span>${esc(plainFlag(r.flags[0]))}</span></span><span class="m">${esc(sp.number)}</span></li>`).join("");
+}
+$("checklist").onclick = e => { const li = e.target.closest("li[data-i]"); if (li) selectRoom(+li.dataset.i, true); };
 $("rooms").onchange = e => { const n = e.target.dataset.n; if (n) { S.types[n] = e.target.value; design(); } };
+$("rooms").onclick = e => { if (e.target.closest("select")) return; const tr = e.target.closest("tr[data-i]"); if (tr) selectRoom(+tr.dataset.i, true); };
 $("rooms").onmouseover = e => { const tr = e.target.closest("tr[data-i]"); if (tr && S.hl !== +tr.dataset.i) { S.hl = +tr.dataset.i; plan.draw(); } };
 $("rooms").onmouseleave = () => { S.hl = null; plan.draw(); };
-document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderAll(); });
+document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b)); if ($("sched").dataset.open !== "true") toggleSched(true); renderAll(); });
+function toggleSched(open) {
+  const d = $("sched"); open = open ?? d.dataset.open !== "true";
+  d.dataset.open = open; $("schedbar").setAttribute("aria-expanded", open);
+  setTimeout(() => plan.draw(), 240);
+}
+$("schedbar").onclick = () => toggleSched();
 
 // ---------------- saving ----------------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -529,7 +589,7 @@ $("lockbtn").onclick = () => { vault.lock(); toast("Plenum is locked"); };
 function needAI(el) {
   if (aiReady()) { el.innerHTML = ""; return false; }
   const locked = vault.exists() && !vault.unlocked();
-  el.innerHTML = `<div class="needai"><div><b>${locked ? "AI is locked" : "AI is not set up"}</b>${locked ? "Enter your PIN to use AI features." : "Add an access code or your own key in Settings."}</div><button class="btn sm" type="button">${locked ? "Unlock" : "Open Settings"}</button></div>`;
+  el.innerHTML = `<div class="needai"><div><b>${locked ? "AI is locked" : "AI is not set up"}</b>${locked ? "Enter your PIN to use AI features." : "Add an access code or your own key in Settings."}</div><button class="btn" type="button">${locked ? "Unlock" : "Open Settings"}</button></div>`;
   el.querySelector("button").onclick = () => locked ? showLock("unlock") : go("settings");
   return true;
 }
@@ -542,6 +602,7 @@ function renderAsk() {
   $("askf").classList.toggle("hide", !ready); $("askhint").classList.toggle("hide", !ready);
 }
 function say(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; $("asklog").append(d); $("asklog").scrollTop = 1e9; }
+$("askq").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("askf").requestSubmit(); } });
 $("askhint").onclick = e => { const b = e.target.closest("button"); if (b) { $("askq").value = b.textContent; $("askq").focus(); } };
 $("askf").onsubmit = async e => {
   e.preventDefault();
@@ -584,6 +645,7 @@ function applyOps(ops) {
 
 // ---------------- Review ----------------
 $("rdrop").onclick = () => $("rfile").click();
+$("ranother").onclick = () => $("rfile").click();
 $("rfile").onchange = e => { const f = e.target.files[0]; if (f) openReview(f); e.target.value = ""; };
 $("rdrop").addEventListener("dragover", e => { e.preventDefault(); $("rdrop").classList.add("drag"); });
 $("rdrop").addEventListener("dragleave", () => $("rdrop").classList.remove("drag"));
@@ -594,7 +656,7 @@ async function openReview(f) {
   if (!/\.dxf$/i.test(f.name)) { $("rerr").textContent = "Open the consultant's drawing as a DXF. In AutoCAD use Save As, then DXF."; return; }
   if (S.engine !== "ready") { $("rerr").textContent = "The engine is still starting. Try again in a moment."; return; }
   S.reviewFile = f.name.replace(/\.[^.]+$/, "");
-  $("rinfo").classList.remove("hide"); $("rdrop").classList.add("hide"); $("rname").textContent = f.name; $("rmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
+  $("rinfo").classList.remove("hide"); $("rnofile").classList.add("hide"); $("rname").textContent = f.name; $("rmeta").textContent = (f.size / 1e6).toFixed(1) + " MB";
   $("rbusy").classList.remove("hide"); $("rempty").classList.add("hide"); await tick();
   try {
     const buf = await f.arrayBuffer();
@@ -610,18 +672,19 @@ async function openReview(f) {
 }
 function renderReview() {
   const r = S.review;
-  $("rcmp").classList.toggle("hide", !r); $("rissues").classList.toggle("hide", !r); $("rzoombar").classList.toggle("hide", !r); $("rlegend").classList.toggle("hide", !r);
+  $("rcmp").classList.toggle("hide", !r); $("rzoombar").classList.toggle("hide", !r); $("rlegend").classList.toggle("hide", !r);
   if (!r) return;
   const t = r.compare.totals;
   $("rtot").innerHTML = [["Supply diffusers", t.plenum_supply, t.consultant_supply], ["Return grilles", "–", t.consultant_return], ["AHUs or indoor units", t.plenum_ahus, t.consultant_units],
-    ["Duct centreline, ft", fmt(t.plenum_duct_ft), t.consultant_duct_ft ? fmt(t.consultant_duct_ft) + "*" : "–"]].map(([a, b, c]) => `<tr><td>${a}</td><td class="r">${b}</td><td class="r">${c}</td></tr>`).join("") +
-    `<tr><td colspan="3" class="small">* Consultant duct length is the length of drawn duct lines, so double-line ducts count twice.</td></tr>`;
+    ["Duct length, ft", fmt(t.plenum_duct_ft), t.consultant_duct_ft ? fmt(t.consultant_duct_ft) + "*" : "–"]].map(([a, b, c]) => `<tr><td>${a}</td><td class="r">${b}</td><td class="r">${c}</td></tr>`).join("") +
+    `<tr><td colspan="3" class="hint" style="padding-top:8px">* Length of the drawn duct lines, so ducts drawn with two lines count twice.</td></tr>`;
   const iss = r.compare.issues;
   $("rcount").textContent = `${iss.length} of ${r.compare.rows.length} rooms`;
-  $("rrows").innerHTML = iss.map(x => `<tr><td>${esc(x.room)}</td><td>${esc(TYPE_NAME[x.type] || x.type)}</td><td class="r">${x.plenum_supply}</td><td class="r">${x.consultant_supply}</td><td>${esc(x.issue)}</td></tr>`).join("") || `<tr><td colspan="5" class="small">The consultant's diffuser counts are in line with Plenum's in every room.</td></tr>`;
+  const idx = new Map(r.res.rooms.map((x, i) => [x.id, i]));
+  $("rrows").innerHTML = iss.map(x => `<li data-i="${idx.get(x.id)}" class="bad"><span class="t"><b>${esc(x.room)}</b><span>${esc(x.issue)}</span></span><span class="m">${x.consultant_supply} / ${x.plenum_supply}</span></li>`).join("") || `<li class="hint">The consultant's diffuser counts are in line with Plenum's in every room.</li>`;
   needAI($("rneed"));
-  if (S.reviewText) { $("rdoc").innerHTML = md(S.reviewText) + `<p class="made">${esc(S.reviewBy)}</p>`; $("rdoc").classList.remove("hide"); }
-  else $("rdoc").classList.add("hide");
+  if (S.reviewText) { $("rdoc").innerHTML = md(S.reviewText) + `<p class="made">${esc(S.reviewBy)}</p>`; $("rdocsec").classList.remove("hide"); }
+  else $("rdocsec").classList.add("hide");
 }
 function paintReview(c, X, Y, s) {
   const r = S.review;
@@ -659,7 +722,7 @@ $("rwrite").onclick = async () => {
     const out = await runAI(S.ai, "review", input);
     S.reviewText = out.text; S.reviewBy = `Written by ${out.used} on ${new Date().toLocaleDateString("en-IN", {day: "numeric", month: "long", year: "numeric"})}. Counts and numbers come from the Plenum engine.`;
     renderReview();
-    $("rdoc").scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block: "start"});
+    $("rdocsec").scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block: "start"});
   } catch (err) { $("rerr").textContent = err.message; }
   b.disabled = false; b.textContent = "Write the review";
 };
@@ -867,3 +930,5 @@ vault.onLock(() => { renderSettings(); renderAll(); if (S.review) renderReview()
 renderSettings(); renderAll();
 if (vault.exists()) showLock("unlock");
 startEngine();
+
+$("rrows").onclick = e => { const li = e.target.closest("li[data-i]"); if (!li || !S.review) return; const b = S.review.spaces[+li.dataset.i].boundary_mm; rplan.centre((b[0][0] + b[2][0]) / 2 / 304.8, (b[0][1] + b[2][1]) / 2 / 304.8); document.querySelectorAll("#rrows li").forEach(x => x.classList.toggle("sel", x === li)); };

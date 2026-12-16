@@ -2,303 +2,295 @@
 <html lang="en" data-view="design">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plenum: HVAC layouts from floor plans</title>
 <meta name="description" content="Open a floor plan and get the cooling, AHUs, ducts and diffusers. Check a consultant's HVAC drawing. Runs in your browser.">
-<meta name="theme-color" content="#E9EEF2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B1319" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231C5BA6'/%3E%3Cpath d='M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C5BA6'/%3E%3Cpath d='M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <script src="config.js"></script>
 <script src="pyodide/pyodide.js"></script>
 </head>
 <body>
-<div class="fields" aria-hidden="true"><i class="a"></i><i class="b"></i></div>
-
-<div class="app">
-  <header class="top">
-    <button class="logo" id="home" aria-label="Plenum, go to Design">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--acc)"/><path d="M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6" stroke="var(--on)" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
-      Plenum
+<header class="bar">
+  <button class="logo" id="home" aria-label="Plenum, go to Design">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--acc)"/><path d="M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
+    <span>Plenum</span>
+  </button>
+  <nav class="tabs" aria-label="Sections">
+    <button data-go="design" aria-current="page">Design</button>
+    <button data-go="review">Review</button>
+    <button data-go="report">Report</button>
+    <button data-go="settings">Settings</button>
+  </nav>
+  <div class="crumb" id="crumb"></div>
+  <div class="barr">
+    <span class="engine" id="engine"><span class="dot"></span><span id="enginet">Starting the engine</span></span>
+    <button class="chip" id="aichip" data-state="off"><span class="dot"></span><span id="aichipt">AI off</span></button>
+    <button class="iconbtn hide" id="lockbtn" aria-label="Lock Plenum now" title="Lock now">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
     </button>
-    <nav class="topnav gl" aria-label="Sections">
-      <button data-go="design" aria-current="page">Design</button>
-      <button data-go="review">Review</button>
-      <button data-go="report">Report</button>
-      <button data-go="settings">Settings</button>
-    </nav>
-    <div class="hr">
-      <button class="chip" id="aichip" data-state="off"><span class="dot"></span><span id="aichipt">AI off</span></button>
-      <button class="iconbtn hide" id="lockbtn" aria-label="Lock Plenum now">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-      </button>
-    </div>
-  </header>
+  </div>
+</header>
+<p class="narrow">Plenum is made for laptop and desktop screens. It works here, but a wider screen shows the plan and its details side by side.</p>
 
+<main>
   <!-- ================= Design ================= -->
-  <section class="view" id="v-design" aria-labelledby="h-design">
-    <div style="margin:4px 0 18px">
-      <h1 id="h-design">Lay out the HVAC for a floor</h1>
-      <p class="lead">Open a floor plan. Plenum finds the rooms, works out the cooling and draws the AHUs, ducts and diffusers. Your drawing stays on this device unless you use AI.</p>
-    </div>
-    <div class="shell">
-      <div class="pane">
-        <div class="gl panel o1">
-          <h2>Drawing</h2>
-          <button class="drop" id="drop" type="button">
-            <b>Open a floor plan</b>
-            <span class="small">Choose a file or drop it here. CAD files are read on this device.</span>
-            <span class="kinds"><span>DXF</span><span>PDF</span><span>Photo or scan</span></span>
-          </button>
-          <input type="file" id="file" accept=".dxf,.pdf,image/png,image/jpeg,image/webp" class="hide">
-          <div id="fileinfo" class="hide" style="display:flex;flex-direction:column;gap:10px">
-            <div class="file"><span class="ic" id="fic">DXF</span><div style="flex:1"><div class="n" id="fname"></div><div class="small" id="fmeta"></div></div></div>
-            <div class="acts"><button class="btn sm" type="button" id="another">Open another plan</button></div>
-            <div class="grid2">
-              <label class="fld">Units<select id="units"><option value="auto">From the file</option><option value="mm">Millimetres</option><option value="cm">Centimetres</option><option value="m">Metres</option><option value="in">Inches</option><option value="ft">Feet</option></select></label>
-              <label class="fld hide" id="pagef">Page<select id="page"></select></label>
-            </div>
-            <div id="scalef" class="hide" style="display:flex;flex-direction:column;gap:8px">
-              <p class="small">The plan has no area tags to set the scale from. Enter the width of the whole floor.</p>
-              <div style="display:flex;gap:8px"><label class="fld" style="flex:1">Floor width, ft<input id="fwidth" type="number" min="10" max="2000" step="1" inputmode="decimal"></label><button class="btn sm" id="fwgo" style="align-self:flex-end">Use this width</button></div>
-            </div>
-            <div class="acts" id="pdfacts"></div>
+  <section class="view ws" id="v-design" aria-label="Design">
+    <aside class="side left">
+      <section class="sec">
+        <h2>Drawing</h2>
+        <div id="nofile">
+          <button class="btn pri wide" id="drop" type="button">Open a floor plan</button>
+          <p class="hint">DXF and PDF are read on this computer. A photo or scan needs AI. You can also drop a file on the plan area.</p>
+        </div>
+        <input type="file" id="file" accept=".dxf,.pdf,image/png,image/jpeg,image/webp" class="hide">
+        <div id="fileinfo" class="hide stack">
+          <div class="file"><span class="ic" id="fic">DXF</span><div class="grow"><div class="n" id="fname"></div><div class="hint" id="fmeta"></div></div></div>
+          <div class="row2">
+            <label class="fld" id="unitsf">Units<select id="units"><option value="auto">From the file</option><option value="mm">Millimetres</option><option value="cm">Centimetres</option><option value="m">Metres</option><option value="in">Inches</option><option value="ft">Feet</option></select></label>
+            <label class="fld hide" id="pagef">Page<select id="page"></select></label>
           </div>
-          <p class="err" id="ferr" role="alert"></p>
-          <details class="more" id="layersd">
-            <summary>Walls and rooms</summary>
-            <div style="display:flex;flex-direction:column;gap:12px;padding-top:6px">
-              <p class="small">Plenum traces rooms from the wall layers. Tick other layers if rooms leak into each other.</p>
-              <div class="layers"><table><thead><tr><th>Layer</th><th>Walls</th><th>Rooms</th></tr></thead><tbody id="layers"></tbody></table></div>
-              <label class="fld">Close door openings up to <span id="gapv" class="num">1200 mm</span><input type="range" id="gap" min="600" max="2400" step="100" value="1200"></label>
-            </div>
-          </details>
+          <div id="scalef" class="hide stack">
+            <p class="hint">No area tags to set the scale from. Enter the width of the whole floor.</p>
+            <div class="inline"><label class="fld grow">Floor width, ft<input id="fwidth" type="number" min="10" max="2000" step="1" inputmode="decimal"></label><button class="btn" id="fwgo">Apply</button></div>
+          </div>
+          <div class="acts"><button class="btn" type="button" id="another">Open another</button><span id="pdfacts"></span></div>
         </div>
+        <p class="err" id="ferr" role="alert"></p>
+      </section>
 
-        <div class="gl panel o4">
-          <h2>Systems</h2>
-          <p class="small">Choose how air reaches each kind of space.</p>
-          <div class="zones" id="zones"></div>
-        </div>
+      <details class="sec fold" id="layersd">
+        <summary><h2>Walls and rooms</h2></summary>
+        <p class="hint">Rooms are traced from the wall layers. Tick more layers if rooms run into each other.</p>
+        <div class="layers"><table><thead><tr><th>Layer</th><th>Walls</th><th>Rooms</th></tr></thead><tbody id="layers"><tr><td colspan="3" class="hint">Open a drawing to see its layers.</td></tr></tbody></table></div>
+        <label class="fld">Close door openings up to <span id="gapv" class="num">1200 mm</span><input type="range" id="gap" min="600" max="2400" step="100" value="1200"></label>
+      </details>
 
-        <div class="gl panel o5">
-          <div class="row"><h2>Ask Plenum</h2><span class="small" id="askwho"></span></div>
-          <div class="ask">
-            <div class="log" id="asklog" aria-live="polite"></div>
-            <div id="askneed"></div>
-            <form class="bar" id="askf"><label class="sr" for="askq">Change the layout in your own words</label><input id="askq" autocomplete="off" placeholder="Make the north meeting rooms cabins"><button class="btn pri sm" id="askgo" type="submit">Apply</button></form>
-            <div class="hint" id="askhint">
-              <button type="button">Use chilled beams in meeting rooms</button>
-              <button type="button">Room R12 is the AHU room</button>
-              <button type="button">Space diffusers 3.5 m apart</button>
-            </div>
+      <section class="sec">
+        <h2>Systems</h2>
+        <div class="zones" id="zones"></div>
+      </section>
+
+      <section class="sec">
+        <div class="sech"><h2>Ask Plenum</h2><span class="hint" id="askwho"></span></div>
+        <div class="ask">
+          <div class="log" id="asklog" aria-live="polite"></div>
+          <div id="askneed"></div>
+          <form class="askbar" id="askf"><label class="sr" for="askq">Change the layout in your own words</label><textarea id="askq" rows="2" placeholder="Make the north meeting rooms cabins"></textarea><button class="btn pri" id="askgo" type="submit">Apply</button></form>
+          <div class="sugg" id="askhint">
+            <button type="button">Use chilled beams in meeting rooms</button>
+            <button type="button">Room R12 is the AHU room</button>
+            <button type="button">Space diffusers 3.5 m apart</button>
           </div>
         </div>
+      </section>
+    </aside>
+
+    <div class="center">
+      <div class="stage" id="stage">
+        <canvas id="cv" aria-label="Floor plan with the HVAC layout"></canvas>
+        <div class="empty" id="empty">
+          <svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+            <rect x="10" y="18" width="100" height="84" rx="3" stroke="var(--wall)" stroke-width="1.6"/>
+            <path d="M10 56h34M64 18v30M64 64v38M76 56h34" stroke="var(--wall)" stroke-width="1.6"/>
+            <rect x="16" y="24" width="18" height="12" rx="1.5" fill="var(--acc)"/>
+            <path d="M34 30h56M50 30v52M80 30v52M50 82h30" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" opacity=".45"/>
+            <g stroke="var(--acc)" stroke-width="1.4"><rect x="45" y="44" width="10" height="10"/><rect x="75" y="44" width="10" height="10"/><rect x="45" y="68" width="10" height="10"/><rect x="75" y="68" width="10" height="10"/></g>
+          </svg>
+          <h2>Open a floor plan to begin</h2>
+          <p>Choose a DXF or PDF, or drop it here. Plenum finds the rooms, works out the cooling and lays out the AHUs, ducts and diffusers.</p>
+          <button class="btn pri" id="emptyopen" type="button">Open a floor plan</button>
+        </div>
+        <div class="tools hide" id="zoombar">
+          <button class="iconbtn" id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="iconbtn" id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+          <button class="iconbtn" id="zfit" aria-label="Fit the plan" title="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        <div class="legend hide" id="legend"></div>
+        <div class="busy hide" id="busy" role="status"><span class="spin"></span><span id="busyt">Working</span></div>
+        <div class="tip hide" id="tip"></div>
       </div>
-
-      <div class="pane">
-        <div class="gl stage o2" id="stage">
-          <canvas id="cv" aria-label="Floor plan with the HVAC layout"></canvas>
-          <div class="empty" id="empty">
-            <svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <rect x="10" y="18" width="100" height="84" rx="4" stroke="var(--wall)" stroke-width="2"/>
-              <path d="M10 56h34M64 18v30M64 64v38M76 56h34" stroke="var(--wall)" stroke-width="2"/>
-              <rect x="16" y="24" width="18" height="12" rx="2" fill="var(--acc)" opacity=".9"/>
-              <path d="M34 30h56M50 30v52M80 30v52M50 82h30" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" opacity=".55"/>
-              <g stroke="var(--acc)" stroke-width="1.6"><rect x="45" y="44" width="10" height="10"/><rect x="75" y="44" width="10" height="10"/><rect x="45" y="68" width="10" height="10"/><rect x="75" y="68" width="10" height="10"/></g>
-            </svg>
-            <h2>Your plan appears here</h2>
-            <p>Open a DXF or PDF of the floor. With AI on, a photo or scan works too.</p>
-            <button class="btn pri" id="emptyopen" type="button">Open a floor plan</button>
-          </div>
-          <div class="zoom noprint hide" id="zoombar">
-            <button class="iconbtn" id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-            <button class="iconbtn" id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-            <button class="iconbtn" id="zfit" aria-label="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-          </div>
-          <div class="legend gl hide" id="legend"></div>
-          <div class="busy gl hide" id="busy" role="status"><span class="spin"></span><span id="busyt">Working</span></div>
-          <div class="tip gl hide" id="tip"></div>
+      <section class="drawer" id="sched" data-open="false">
+        <div class="drawerbar">
+          <button class="drawertoggle" id="schedbar" aria-expanded="false" aria-controls="schedbody"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>Room schedule <span class="hint num" id="schedcount"></span></button>
+          <div class="seg" role="group" aria-label="Show rooms"><button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="check" id="fcheck">To check</button></div>
         </div>
-        <div class="gl figs o3" id="figs" aria-live="polite"></div>
-        <div class="gl panel o6">
-          <div class="row" style="flex-wrap:wrap">
-            <h2>Rooms</h2>
-            <div class="seg gl" role="group" aria-label="Show rooms"><button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="check" id="fcheck">To check</button></div>
-          </div>
-          <div class="tbl"><table><thead><tr><th>No.</th><th>Room</th><th>Type</th><th class="r">Area, sq ft</th><th class="r">Cooling, TR</th><th class="r">Air, CFM</th><th class="r">Diffusers</th><th>Check</th></tr></thead><tbody id="rooms"><tr><td colspan="8" class="small">Open a floor plan to see its rooms.</td></tr></tbody></table></div>
-          <div class="row" style="flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px">
-            <p class="small" style="max-width:34em">Save the HVAC layout as a DXF to overlay on your drawing, with the room schedule and a fingerprint that proves the result was not changed later.</p>
-            <button class="btn" id="save" disabled>Save layout files</button>
-          </div>
-        </div>
-      </div>
+        <div class="drawerbody tbl" id="schedbody"><table><thead><tr><th>No.</th><th>Room</th><th>Type</th><th class="r">Area, sq ft</th><th class="r">Cooling, TR</th><th class="r">Air, CFM</th><th class="r">Diffusers</th><th>AHU</th><th>Check</th></tr></thead><tbody id="rooms"><tr><td colspan="9" class="hint">Open a floor plan to see its rooms.</td></tr></tbody></table></div>
+      </section>
     </div>
+
+    <aside class="side right">
+      <section class="sec">
+        <h2>Summary</h2>
+        <dl class="kpis" id="summary"></dl>
+      </section>
+      <section class="sec" id="selsec">
+        <h2>Room</h2>
+        <div id="selroom"><p class="hint">Click a room on the plan to see its numbers here.</p></div>
+      </section>
+      <section class="sec hide" id="checksec">
+        <div class="sech"><h2>To check</h2><span class="hint num" id="checkcount"></span></div>
+        <ul class="list click" id="checklist"></ul>
+      </section>
+      <section class="sec hide" id="ahusec">
+        <h2>Air handling units</h2>
+        <ul class="list" id="ahulist"></ul>
+      </section>
+      <section class="sec foot">
+        <button class="btn pri wide" id="save" disabled>Save layout files</button>
+        <p class="hint">HVAC as a DXF to overlay on your drawing, the room schedule and a result fingerprint.</p>
+      </section>
+    </aside>
   </section>
 
   <!-- ================= Review ================= -->
-  <section class="view" id="v-review" aria-labelledby="h-review">
-    <div style="margin:4px 0 18px">
-      <h1 id="h-review">Check a consultant's HVAC layout</h1>
-      <p class="lead">Open the consultant's DXF with its mechanical layers. Plenum designs the same floor from the architecture alone and shows where the two differ, room by room.</p>
-    </div>
-    <div class="shell">
-      <div class="pane">
-        <div class="gl panel o1">
-          <h2>Consultant's drawing</h2>
-          <button class="drop" id="rdrop" type="button"><b>Open the consultant's DXF</b><span class="small">Architecture and HVAC in one file, as issued.</span></button>
-          <input type="file" id="rfile" accept=".dxf" class="hide">
-          <div id="rinfo" class="hide" style="display:flex;flex-direction:column;gap:10px">
-            <div class="file"><span class="ic" style="background:var(--warm)">DXF</span><div style="flex:1"><div class="n" id="rname"></div><div class="small" id="rmeta"></div></div></div>
-            <div class="acts"><button class="btn sm" type="button" onclick="document.getElementById('rfile').click()">Open another drawing</button></div>
-          </div>
-          <p class="err" id="rerr" role="alert"></p>
+  <section class="view ws" id="v-review" aria-label="Review">
+    <aside class="side left">
+      <section class="sec">
+        <h2>Consultant's drawing</h2>
+        <div id="rnofile">
+          <button class="btn pri wide" id="rdrop" type="button">Open the consultant's DXF</button>
+          <p class="hint">One DXF with the architecture and the HVAC layers, as issued. Plenum designs the same floor from the architecture alone and compares.</p>
         </div>
-        <div class="gl panel hide o3" id="rcmp">
-          <h2>Side by side</h2>
-          <div class="tbl" style="max-height:none"><table><thead><tr><th></th><th class="r">Plenum</th><th class="r">Consultant</th></tr></thead><tbody id="rtot"></tbody></table></div>
-          <div class="acts">
-            <button class="btn pri" id="rwrite">Write the review</button>
-            <button class="btn" id="rstrip">Download architecture only</button>
-          </div>
-          <div id="rneed"></div>
+        <input type="file" id="rfile" accept=".dxf" class="hide">
+        <div id="rinfo" class="hide stack">
+          <div class="file"><span class="ic warm">DXF</span><div class="grow"><div class="n" id="rname"></div><div class="hint" id="rmeta"></div></div></div>
+          <div class="acts"><button class="btn" type="button" id="ranother">Open another</button></div>
         </div>
-      </div>
-      <div class="pane">
-        <div class="gl stage o2" id="rstage">
-          <canvas id="rcv" aria-label="Consultant's layout compared with Plenum's"></canvas>
-          <div class="empty" id="rempty"><h2>Nothing to compare yet</h2><p>Open the consultant's DXF. Their HVAC shows in warm colours, Plenum's diffusers in blue.</p></div>
-          <div class="zoom noprint hide" id="rzoombar">
-            <button class="iconbtn" data-z="in" aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-            <button class="iconbtn" data-z="out" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-            <button class="iconbtn" data-z="fit" aria-label="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-          </div>
-          <div class="legend gl hide" id="rlegend"><span><i style="background:var(--warm)"></i>Consultant</span><span><i style="background:var(--acc)"></i>Plenum diffusers</span><span><i style="background:var(--bad)"></i>Differs</span></div>
-          <div class="busy gl hide" id="rbusy" role="status"><span class="spin"></span><span>Comparing the drawings</span></div>
-          <div class="tip gl hide" id="rtip"></div>
+        <p class="err" id="rerr" role="alert"></p>
+      </section>
+      <section class="sec hide" id="rcmp">
+        <h2>Side by side</h2>
+        <table class="cmp"><thead><tr><th></th><th class="r">Plenum</th><th class="r">Consultant</th></tr></thead><tbody id="rtot"></tbody></table>
+        <div class="stack">
+          <button class="btn pri wide" id="rwrite">Write the review</button>
+          <button class="btn wide" id="rstrip">Download architecture only</button>
         </div>
-        <div class="gl panel hide o4" id="rissues">
-          <div class="row"><h2>Where they differ</h2><span class="small num" id="rcount"></span></div>
-          <div class="tbl"><table><thead><tr><th>Room</th><th>Type</th><th class="r">Plenum</th><th class="r">Consultant</th><th>Finding</th></tr></thead><tbody id="rrows"></tbody></table></div>
+        <div id="rneed"></div>
+      </section>
+    </aside>
+    <div class="center">
+      <div class="stage" id="rstage">
+        <canvas id="rcv" aria-label="Consultant's layout compared with Plenum's"></canvas>
+        <div class="empty" id="rempty"><h2>Nothing to compare yet</h2><p>Open the consultant's DXF. Their HVAC shows in brown, Plenum's diffusers in blue, and rooms that differ in red.</p></div>
+        <div class="tools hide" id="rzoombar">
+          <button class="iconbtn" data-z="in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="iconbtn" data-z="out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+          <button class="iconbtn" data-z="fit" aria-label="Fit the plan" title="Fit the plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
-        <article class="gl doc hide o5" id="rdoc" aria-live="polite"></article>
+        <div class="legend hide" id="rlegend"><span><i style="background:var(--warm)"></i>Consultant</span><span><i style="background:var(--acc)"></i>Plenum diffusers</span><span><i style="background:var(--bad)"></i>Differs</span></div>
+        <div class="busy hide" id="rbusy" role="status"><span class="spin"></span><span>Comparing the drawings</span></div>
+        <div class="tip hide" id="rtip"></div>
       </div>
     </div>
+    <aside class="side right wide">
+      <section class="sec">
+        <div class="sech"><h2>Where they differ</h2><span class="hint num" id="rcount"></span></div>
+        <ul class="list click" id="rrows"><li class="hint">Open a consultant's drawing to compare.</li></ul>
+      </section>
+      <section class="sec hide" id="rdocsec">
+        <h2>Review</h2>
+        <article class="doc small" id="rdoc" aria-live="polite"></article>
+      </section>
+    </aside>
   </section>
 
   <!-- ================= Report ================= -->
-  <section class="view" id="v-report" aria-labelledby="h-report">
-    <div style="margin:4px 0 18px" class="noprint">
-      <h1 id="h-report">Explain the layout</h1>
-      <p class="lead">Plenum's numbers, written up for your design team or your client. Every figure comes from the engine; the AI only writes the words.</p>
-    </div>
-    <div class="gl panel noprint" style="margin-bottom:16px">
-      <div class="row" style="flex-wrap:wrap">
-        <div class="seg gl" role="group" aria-label="Who will read it"><button aria-pressed="true" data-aud="team">Design team</button><button aria-pressed="false" data-aud="client">Client</button></div>
-        <div class="acts">
-          <button class="btn pri" id="pwrite">Write the report</button>
-          <button class="btn hide" id="pmd">Download text</button>
-          <button class="btn hide" id="pprint">Print or save as PDF</button>
-        </div>
+  <section class="view page" id="v-report" aria-label="Report">
+    <div class="toolbar noprint">
+      <div>
+        <h1>Report</h1>
+        <p class="hint">Plenum's numbers, written up for your design team or your client. Every figure comes from the engine; the AI writes the words.</p>
       </div>
-      <div id="pneed"></div>
+      <div class="acts">
+        <div class="seg" role="group" aria-label="Who will read it"><button aria-pressed="true" data-aud="team">Design team</button><button aria-pressed="false" data-aud="client">Client</button></div>
+        <button class="btn pri" id="pwrite">Write the report</button>
+        <button class="btn hide" id="pmd">Download text</button>
+        <button class="btn hide" id="pprint">Print or save as PDF</button>
+      </div>
     </div>
-    <article class="gl doc" id="pdoc"><h2>No report yet</h2><p class="small" id="pempty">Design a floor first, then write the report here.</p><p style="margin-top:14px"><button class="btn" data-go="design">Go to Design</button></p></article>
+    <div id="pneed" class="noprint"></div>
+    <article class="sheet doc" id="pdoc"><h2>No report yet</h2><p class="hint">Design a floor first, then write the report here.</p><p style="margin-top:14px"><button class="btn" data-go="design">Go to Design</button></p></article>
   </section>
 
   <!-- ================= Settings ================= -->
-  <section class="view" id="v-settings" aria-labelledby="h-settings">
-    <div style="margin:4px 0 18px">
-      <h1 id="h-settings">Settings</h1>
-      <p class="lead">Choose how Plenum's AI features work. The layout engine never needs AI.</p>
-    </div>
-    <div class="set">
-      <div class="gl panel">
-        <h2>AI</h2>
-        <div class="switch gl" id="mode" data-on="builtin" role="group" aria-label="Which AI to use">
-          <span class="knob" aria-hidden="true"></span>
-          <button aria-pressed="true" data-mode="builtin">Built-in AI<small>With an access code</small></button>
-          <button aria-pressed="false" data-mode="own">My key<small>Any provider</small></button>
+  <section class="view page" id="v-settings" aria-label="Settings">
+    <div class="toolbar"><div><h1>Settings</h1><p class="hint">Choose how Plenum's AI features work. The layout engine never needs AI.</p></div></div>
+    <div class="settings">
+      <section class="card">
+        <div class="cardh"><h2>AI</h2><p class="hint">Used by Ask Plenum, Review, Report and reading scans.</p></div>
+        <div class="cardb">
+          <div class="switch" id="mode" data-on="builtin" role="group" aria-label="Which AI to use">
+            <span class="knob" aria-hidden="true"></span>
+            <button aria-pressed="true" data-mode="builtin">Built-in AI<small>With an access code</small></button>
+            <button aria-pressed="false" data-mode="own">My key<small>Any provider</small></button>
+          </div>
+          <div id="m-builtin" class="stack">
+            <p class="hint">Runs on Plenum's server. Use the access code you were given; each code has a daily limit.</p>
+            <label class="fld">Access code<input id="code" type="password" autocomplete="off" spellcheck="false" placeholder="PLN-XXXX-XXXX-XXXX-XXXX"></label>
+            <div class="prov hide" id="codest"></div>
+          </div>
+          <div id="m-own" class="hide stack">
+            <p class="hint">A key from Anthropic, OpenAI, Google, OpenRouter, Groq, xAI, DeepSeek or Mistral. Plenum finds the provider from the key. Calls go straight from this browser to the provider.</p>
+            <div class="inline"><label class="fld grow">API key<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></label><button class="btn" id="keycheck">Check key</button></div>
+            <div class="prov hide" id="keyst" role="status"></div>
+            <label class="fld hide" id="modelf">Model<select id="model"></select></label>
+            <p class="hint hide" id="modelnote"></p>
+          </div>
+          <div class="acts"><button class="btn pri" id="aisave">Save</button><span class="hint" id="aisavest"></span></div>
         </div>
-        <div id="m-builtin" style="display:flex;flex-direction:column;gap:12px">
-          <p class="small">The built-in AI runs on Plenum's server. Use the access code you were given; each code has a daily limit.</p>
-          <label class="fld">Access code<input id="code" type="password" autocomplete="off" spellcheck="false" placeholder="From your invitation"></label>
-          <div class="prov hide" id="codest"></div>
-        </div>
-        <div id="m-own" class="hide" style="display:flex;flex-direction:column;gap:12px">
-          <p class="small">Paste a key from Anthropic, OpenAI, Google, OpenRouter, Groq, xAI, DeepSeek or Mistral. Plenum finds the provider from the key. Calls go straight from this browser to the provider.</p>
-          <label class="fld">API key<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…, AIza…, gsk_…"></label>
-          <div class="acts"><button class="btn sm" id="keycheck">Check key</button></div>
-          <div class="prov hide" id="keyst" role="status"></div>
-          <label class="fld hide" id="modelf">Model<select id="model"></select></label>
-          <p class="small hide" id="modelnote"></p>
-        </div>
-        <div class="acts" style="border-top:1px solid var(--line);padding-top:12px">
-          <button class="btn pri" id="aisave">Save</button>
-          <span class="small" id="aisavest" style="align-self:center"></span>
-        </div>
-      </div>
+      </section>
 
-      <div class="gl panel">
-        <h2>PIN and lock</h2>
-        <p class="small" id="pinst"></p>
-        <div class="grid2">
-          <label class="fld">Lock after<select id="idle"><option value="5">5 minutes idle</option><option value="15" selected>15 minutes idle</option><option value="60">1 hour idle</option></select></label>
+      <section class="card">
+        <div class="cardh"><h2>PIN and lock</h2><p class="hint" id="pinst"></p></div>
+        <div class="cardb">
+          <label class="fld" style="max-width:260px">Lock after<select id="idle"><option value="5">5 minutes idle</option><option value="15" selected>15 minutes idle</option><option value="60">1 hour idle</option></select></label>
+          <div class="acts"><button class="btn" id="pinchange">Change PIN</button><button class="btn" id="locknow">Lock now</button><button class="btn ghost" id="forget">Delete saved keys</button></div>
         </div>
-        <div class="acts">
-          <button class="btn sm" id="pinchange">Change PIN</button>
-          <button class="btn sm" id="locknow">Lock now</button>
-          <button class="btn sm ghost" id="forget">Delete saved keys</button>
+      </section>
+
+      <section class="card">
+        <div class="cardh"><h2>What leaves this computer</h2></div>
+        <div class="cardb">
+          <dl class="kv">
+            <dt>Designing a floor</dt><dd>Nothing. The engine runs in this browser.</dd>
+            <dt>Built-in AI</dt><dd>The numbers or image a feature needs go to the Plenum server, then to the AI provider. Nothing is stored.</dd>
+            <dt>My key</dt><dd>The same data goes straight to your provider. Your key is kept encrypted with your PIN.</dd>
+          </dl>
         </div>
-      </div>
+      </section>
 
-      <div class="gl panel">
-        <h2>What leaves your device</h2>
-        <dl class="kv">
-          <dt>Designing a floor</dt><dd>Nothing. The engine runs in this browser.</dd>
-          <dt>Built-in AI</dt><dd>The numbers or image a feature needs go to the Plenum server, then to the AI provider. Nothing is stored.</dd>
-          <dt>My key</dt><dd>The same data goes straight to your chosen provider. Your key is kept encrypted with your PIN.</dd>
-        </dl>
-      </div>
+      <section class="card">
+        <div class="cardh"><h2>Design rules</h2><p class="hint">Starting values for every project. Values marked to verify need an MEP engineer's sign-off.</p></div>
+        <div class="cardb"><dl class="kv" id="rules"></dl></div>
+      </section>
 
-      <div class="gl panel">
-        <h2>Design rules</h2>
-        <p class="small">Starting values for every project. Values marked to verify need an MEP engineer's sign-off.</p>
-        <dl class="kv" id="rules"></dl>
-      </div>
-
-      <div class="gl panel">
-        <h2>Display</h2>
-        <div class="grid2"><label class="fld">Theme<select id="theme"><option value="">Same as this device</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
-        <p class="small" id="about"></p>
-      </div>
+      <section class="card">
+        <div class="cardh"><h2>Display</h2></div>
+        <div class="cardb">
+          <label class="fld" style="max-width:260px">Theme<select id="theme"><option value="">Same as this computer</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <p class="hint" id="about"></p>
+        </div>
+      </section>
     </div>
   </section>
-</div>
-
-<nav class="tabs gl" aria-label="Sections">
-  <button data-go="design" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h8M11 4v16"/></svg>Design</button>
-  <button data-go="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>Review</button>
-  <button data-go="report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Report</button>
-  <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
-</nav>
+</main>
 
 <div class="lock hide" id="lock" role="dialog" aria-modal="true" aria-labelledby="lockh">
-  <div class="gl box">
-    <svg viewBox="0 0 32 32" width="44" height="44" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--acc)"/><path d="M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6" stroke="var(--on)" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
+  <div class="box">
+    <svg viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--acc)"/><path d="M6 11h20M11 11v9M21 11v9M8 23h6M18 23h6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
     <h2 id="lockh">Enter your PIN</h2>
-    <p class="small" id="lockp">Your AI keys are locked. Enter your PIN to use AI features.</p>
+    <p class="hint" id="lockp">Your AI keys are locked. Enter your PIN to use AI features.</p>
     <div class="pins" id="pins"></div>
     <p class="err" id="pinerr" role="alert"></p>
     <button class="lnk" id="lockskip">Use Plenum without AI</button>
   </div>
 </div>
 
-<div class="toast gl" id="toast" role="status" aria-live="polite"></div>
-
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
