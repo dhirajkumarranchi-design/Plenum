@@ -131,7 +131,8 @@ export function buildCrew(ctx) {
   const [v0, v1] = PH.review.map(at);
   const flagged = spaces.map((_, i) => i).filter(i => R.rooms[i].flags.length).sort((a, b) => key(...rc[a]) - key(...rc[b]));
   const ft = spaces.map(() => Infinity), reviewer = [];
-  flagged.forEach((i, n) => { const t = v0 + (v1 - v0) * (n + 0.5) / Math.max(1, flagged.length); ft[i] = t; reviewer.push({t: t - 0.15, x: rc[i][0], y: rc[i][1]}, {t: t + 0.15, x: rc[i][0], y: rc[i][1]}); });
+  const gap = (v1 - v0) / Math.max(1, flagged.length), hold = Math.min(0.15, gap * 0.45);
+  flagged.forEach((i, n) => { const t = v0 + gap * (n + 0.5); ft[i] = t; reviewer.push({t: t - hold, x: rc[i][0], y: rc[i][1]}, {t: t + hold, x: rc[i][0], y: rc[i][1]}); });
   if (flagged.length) legend.push({t: ft[flagged[0]], key: "check", label: "Room to check"});
   legend.sort((a, b) => a.t - b.t);
 

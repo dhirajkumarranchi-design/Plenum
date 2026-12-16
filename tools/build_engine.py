@@ -105,6 +105,12 @@ def _design(ents, info, o, spaces=None):
             d = d.setdefault(k, {})
         d[keys[-1]] = v
     cols = rooms_lite.find_columns(ents, info) if ents else []
+    total = sum(s.get("area_sqft", 0) for s in spaces) if spaces else 0
+    if spaces and (total > 1500000 or max(s.get("area_sqft", 0) for s in spaces) > 400000):
+        # the units are wrong: do not try to lay out a floor this big, say so instead
+        rep = dict(rep or {})
+        rep["notes"] = ["The floor comes out at %s sq ft, too large for one floor. The units look wrong: choose them above." % format(int(total), ",")]
+        return spaces, None, rep, info
     res = layout.run(spaces, cols, basis, _D["rt"], _D["cat"], {"basis": {"systems": {"zone_systems": o.get("zones") or {}}}}) if spaces else None
     return spaces, res, rep, info
 

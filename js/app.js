@@ -1,10 +1,10 @@
 // Plenum app: screens, plan view, engine calls, AI features.
-import {PY, DATA, GLUE} from "./engine.js?v=123";
-import {vault} from "./vault.js?v=123";
-import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=123";
-import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=123";
-import {initTours} from "./tour.js?v=123";
-import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=123";
+import {PY, DATA, GLUE} from "./engine.js?v=125";
+import {vault} from "./vault.js?v=125";
+import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=125";
+import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=125";
+import {initTours} from "./tour.js?v=125";
+import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=125";
 
 const CFG = window.PLENUM_CONFIG || {};
 const VERSION = "1.2.0";
@@ -209,7 +209,7 @@ async function openDxf(f) {
 
 async function openPdfFile(f) {
   busy(true, "Opening the PDF");
-  const {openPdf} = await import("./pdfread.js?v=123");
+  const {openPdf} = await import("./pdfread.js?v=125");
   const buf = await f.arrayBuffer();
   const {doc, pages} = await openPdf(buf);
   S.pdf = {doc, pages, n: 1};
@@ -222,7 +222,7 @@ async function openPdfFile(f) {
 $("page").onchange = e => readPdfPage(+e.target.value);
 
 async function readPdfPage(n) {
-  const {readPage, pagePreview} = await import("./pdfread.js?v=123");
+  const {readPage, pagePreview} = await import("./pdfread.js?v=125");
   stopCrew(); S.LOAD = null; S.OUT = null; S.aiRooms = null; S.trace = null; S.scan = null; S.sel = null;
   busy(true, "Drawing the preview");
   const pv = await pagePreview(S.pdf.doc, n);
@@ -288,7 +288,7 @@ async function readScan(cv, what) {
   if (scanMode() === "ai") return readImageWithAI({w: cv.width, h: cv.height, mime: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1]});
   busy(true, "Tracing the walls");
   await tick();
-  const {traceWalls} = await import("./trace.js?v=123");
+  const {traceWalls} = await import("./trace.js?v=125");
   const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
   const {segs} = traceWalls({w: img.width, h: img.height, data: img.data});
   busy(false);
@@ -301,7 +301,7 @@ async function readScan(cv, what) {
   renderAll();
 }
 async function openTraced(ftPerPx) {
-  const {wallsDxf} = await import("./trace.js?v=123");
+  const {wallsDxf} = await import("./trace.js?v=125");
   S.imgFt = ftPerPx;
   const text = wallsDxf(S.trace.segs, ftPerPx);
   crewPending();
@@ -401,6 +401,7 @@ async function design(fit) {
     S.OUT = r; S.OUT.res = r.rj ? JSON.parse(r.rj) : null; prepSty();
     S.OUT.sha = r.rj ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(r.rj)))].map(b => b.toString(16).padStart(2, "0")).join("") : "";
     if (!S.OUT.res) $("ferr").textContent = (r.rep.notes && r.rep.notes[0]) || "No rooms found. Open Walls and rooms and tick the layers that hold the walls.";
+    else if (S.OUT.res.summary.area_sqft > 1500000) $("ferr").textContent = `The floor comes out at ${fmt(S.OUT.res.summary.area_sqft)} sq ft, too large for one floor. The units look wrong: choose them above.`;
     else if (!$("ferr").textContent.startsWith("The file does not say")) $("ferr").textContent = "";
     if (fit) plan.fitNext = true;
     if (!S.crew || S.crew.done) plan.flow();
