@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/app.css?v=121">
+<link rel="stylesheet" href="css/app.css?v=122">
 <script src="config.js"></script>
 <script src="pyodide/pyodide.js"></script>
 </head>
@@ -27,6 +27,7 @@
   </nav>
   <div class="crumb" id="crumb"></div>
   <div class="barr">
+    <button class="chip" id="tourbtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/></svg><span>Guided tours</span></button>
     <span class="engine" id="engine"><span class="dot"></span><span id="enginet">Starting the engine</span></span>
     <button class="chip" id="aichip" data-state="off"><span class="dot"></span><span id="aichipt">AI off</span></button>
     <button class="iconbtn hide" id="lockbtn" aria-label="Lock Plenum now" title="Lock now">
@@ -117,6 +118,7 @@
           <h2>Open a floor plan to begin</h2>
           <p>Choose a DXF or PDF, or drop it here. Plenum finds the rooms, works out the cooling and lays out the AHUs, ducts and diffusers.</p>
           <div class="acts" style="justify-content:center"><button class="btn pri" id="emptyopen" type="button">Open a floor plan</button><button class="btn" id="sample" type="button">Try a sample floor</button></div>
+          <button class="linkbtn" id="emptytour" type="button">New here? Take the 2-minute tour</button>
         </div>
         <div class="tools hide" id="zoombar">
           <button class="iconbtn" id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -335,6 +337,14 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js?v=121"></script>
+<div class="tourpick hide" id="tourpick" role="dialog" aria-modal="true" aria-labelledby="tourpickh">
+  <div class="tourbox">
+    <div class="tchead"><h2 id="tourpickh">Guided tours</h2><button class="iconbtn" id="tourpickx" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="hint">Each tour points at the real controls on the screen. Steps marked <i>Try it</i> wait for you to do the action. Leave any time with Esc.</p>
+    <div id="tourlist"></div>
+  </div>
+</div>
+<div class="tourhint hide" id="tourhint" role="status"><span>New to Plenum? Take a 2-minute tour of the screen.</span><button class="btn pri" id="tourhintgo" type="button">Start the tour</button><button class="btn" id="tourhintno" type="button">No thanks</button></div>
+<script type="module" src="js/app.js?v=122"></script>
 </body>
 </html>

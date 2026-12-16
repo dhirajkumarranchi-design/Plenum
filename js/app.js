@@ -3,6 +3,7 @@ import {PY, DATA, GLUE} from "./engine.js?v=120";
 import {vault} from "./vault.js?v=120";
 import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=120";
 import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=120";
+import {initTours} from "./tour.js?v=122";
 import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=120";
 
 const CFG = window.PLENUM_CONFIG || {};
@@ -1415,5 +1416,6 @@ syncSpeed(); renderScanSwitch();
 renderSettings(); renderAll();
 if (vault.exists()) showLock("unlock");
 startEngine();
+initTours({go, state: () => S});
 
 $("rrows").onclick = e => { const li = e.target.closest("li[data-i]"); if (!li || !S.review) return; const b = S.review.spaces[+li.dataset.i].boundary_mm; rplan.centre((b[0][0] + b[2][0]) / 2 / 304.8, (b[0][1] + b[2][1]) / 2 / 304.8); document.querySelectorAll("#rrows li").forEach(x => x.classList.toggle("sel", x === li)); };

@@ -15,6 +15,18 @@ Open a floor plan and get the HVAC layout: cooling loads, AHUs, ducts with sizes
 
 Supported systems: overhead ducts, open ceiling, underfloor air, slab radiant, chilled beams, column units, and a mix by zone.
 
+## Guided tours
+
+New here? Press **Guided tours** in the top bar. Each tour points at the real controls on the screen; steps marked *Try it* wait for you to do the action. Leave any time with Esc. First-time visitors are offered tour 1 once.
+
+1. **Get to know Plenum**: where everything is, in about 2 minutes
+2. **Your first layout**: open the sample floor, press Start, watch the crew, select a room, save the files
+3. **PDFs, scans and photos**: plans that are not DXF
+4. **Review a consultant drawing**: compare Plenum with an engineer's layout
+5. **AI, report and settings**: set up AI, read the report, change the defaults
+
+When a control changes, its tour step in `js/tour.js` is updated in the same change.
+
 ## The crew: agents you can watch
 
 When a floor plan opens, Plenum first shows the file as it is (the preview). Then a crew of agents shows the work on the plan:

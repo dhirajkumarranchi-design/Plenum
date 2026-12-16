@@ -392,3 +392,29 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .schedtbl th:nth-child(5) { width: 34px; } .schedtbl th:nth-child(6) { width: 36px; }
 .schedtbl td:first-child { overflow-wrap: anywhere; }
 .schedtbl select { width: 100%; }
+
+/* ---------- guided tours ---------- */
+.tour { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.tspot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(10, 18, 26, .5), 0 0 0 2px var(--acc); transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease; pointer-events: none; }
+.tcard { position: fixed; pointer-events: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 14px; box-shadow: 0 18px 48px rgba(0,0,0,.28); font-size: 13.5px; line-height: 1.55; transition: left .2s ease, top .2s ease; }
+.tcard h3 { margin: 2px 0 6px; font-size: 15.5px; }
+.tcard #tcb { color: var(--ink); }
+.tchead { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--mut); }
+.tchead .iconbtn { width: 28px; height: 28px; }
+.tchead h2 { margin: 0; font-size: 17px; color: var(--ink); }
+.tcbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.ttry { margin: 10px 0 0; font-size: 13px; color: var(--mut); }
+.ttry .tag { margin: 0 6px 0 0; background: var(--acc-soft); color: var(--acc); }
+.ttry .tag.ok { background: var(--good-soft, rgba(30,148,69,.12)); color: var(--good); }
+.tourpick { position: fixed; inset: 0; z-index: 85; background: rgba(10, 18, 26, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tourpick.hide { display: none; }
+.tourbox { width: min(520px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px 14px; box-shadow: 0 24px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 10px; }
+.tourbox .hint { margin: 0; }
+.touritem { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 11px 14px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; font-size: 14px; }
+.touritem:hover, .touritem:focus-visible { border-color: var(--acc); background: var(--acc-soft); outline: none; }
+.touritem span { font-size: 12.5px; color: var(--mut); }
+.tourhint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); font-size: 13.5px; }
+.tourhint.hide { display: none; }
+#tourbtn svg { width: 15px; height: 15px; }
+.linkbtn { border: 0; background: none; color: var(--acc); font: inherit; font-size: 13px; cursor: pointer; padding: 4px; margin-top: 6px; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1023px) { #tourbtn span { display: none; } .tourhint { left: 12px; right: 12px; transform: none; flex-wrap: wrap; } }
