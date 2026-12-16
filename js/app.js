@@ -1,8 +1,8 @@
 // Plenum app: screens, plan view, engine calls, AI features.
-import {PY, DATA, GLUE} from "./engine.js";
-import {vault} from "./vault.js";
-import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js";
-import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js";
+import {PY, DATA, GLUE} from "./engine.js?v=120";
+import {vault} from "./vault.js?v=120";
+import {detectKey, runAI, serverStatus, PROVIDERS} from "./ai.js?v=120";
+import {TYPES, SYSTEMS, ZONES, VALUES} from "./prompts.js?v=120";
 import {buildCrew, drawCursors, agentStatus, PHASES, REPORT_PARTS, reportShare, countBelow} from "./crew.js?v=120";
 
 const CFG = window.PLENUM_CONFIG || {};
